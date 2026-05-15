@@ -19,6 +19,7 @@
 
 package org.lsposed.manager.ui.fragment;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Dialog;
 import android.os.Build;
@@ -53,6 +54,7 @@ import org.lsposed.manager.util.UpdateUtil;
 import org.lsposed.manager.util.chrome.LinkTransformationMethod;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -197,14 +199,10 @@ public class HomeFragment extends BaseFragment implements MenuProvider {
             binding.managerPackageName.setText(activity.getPackageName());
         }
 
-        if (Build.VERSION.PREVIEW_SDK_INT != 0) {
-            binding.systemVersion.setText(String.format(LocaleDelegate.getDefaultLocale(), "%1$s Preview (API %2$d)", Build.VERSION.CODENAME, Build.VERSION.SDK_INT));
-        } else {
-            binding.systemVersion.setText(String.format(LocaleDelegate.getDefaultLocale(), "%1$s (API %2$d)", Build.VERSION.RELEASE, Build.VERSION.SDK_INT));
-        }
+        binding.systemVersion.setText(getSystemVersion());
 
         binding.device.setText(getDevice());
-        binding.systemAbi.setText(Build.SUPPORTED_ABIS[0]);
+        binding.systemAbi.setText(getSystemAbi());
         String info = activity.getString(R.string.info_api_version) +
                 "\n" +
                 binding.apiVersion.getText() +
@@ -242,13 +240,64 @@ public class HomeFragment extends BaseFragment implements MenuProvider {
         });
     }
 
-    private String getDevice() {
-        String manufacturer = Character.toUpperCase(Build.MANUFACTURER.charAt(0)) + Build.MANUFACTURER.substring(1);
-        if (!Build.BRAND.equals(Build.MANUFACTURER)) {
-            manufacturer += " " + Character.toUpperCase(Build.BRAND.charAt(0)) + Build.BRAND.substring(1);
+    @SuppressLint("NewApi")
+    private String getSystemVersion() {
+        if (Build.VERSION.SDK_INT >= 36) {
+            int sdkIntFull = Build.VERSION.SDK_INT_FULL;
+            int majorSdkVersion = Build.getMajorSdkVersion(sdkIntFull);
+            int minorSdkVersion = Build.getMinorSdkVersion(sdkIntFull);
+            if (Build.VERSION.PREVIEW_SDK_INT != 0) {
+                return String.format(LocaleDelegate.getDefaultLocale(), "%1$s Preview (API %2$d.%3$d)",
+                        Build.VERSION.RELEASE, majorSdkVersion, minorSdkVersion);
+            } else {
+                return String.format(LocaleDelegate.getDefaultLocale(), "%1$s (API %2$d.%3$d)",
+                        Build.VERSION.RELEASE, majorSdkVersion, minorSdkVersion);
+            }
+        } else if (Build.VERSION.PREVIEW_SDK_INT != 0) {
+            return String.format(LocaleDelegate.getDefaultLocale(), "%1$s Preview (API %2$d)",
+                    Build.VERSION.CODENAME, Build.VERSION.SDK_INT);
+        } else {
+            return String.format(LocaleDelegate.getDefaultLocale(), "%1$s (API %2$d)",
+                    Build.VERSION.RELEASE, Build.VERSION.SDK_INT);
         }
-        manufacturer += " " + Build.MODEL + " ";
-        return manufacturer;
+    }
+
+    private String getDevice() {
+        String marketName = getSystemProperty("ro.product.marketname", "unknown");
+        if ("unknown".equals(marketName)) {
+            marketName = getSystemProperty("ro.vivo.market.name", "unknown");
+        }
+        if (!"unknown".equals(marketName)) {
+            return marketName;
+        }
+
+        String manufacturer = capitalize(Build.MANUFACTURER);
+        if (!Build.BRAND.equalsIgnoreCase(Build.MANUFACTURER)) {
+            manufacturer += " " + capitalize(Build.BRAND);
+        }
+        return manufacturer + " " + Build.MODEL;
+    }
+
+    private String getSystemAbi() {
+        return String.format(LocaleDelegate.getDefaultLocale(), "%1$s (%2$dK)",
+                Build.SUPPORTED_ABIS[0], Os.sysconf(OsConstants._SC_PAGESIZE) / 1024);
+    }
+
+    private String capitalize(String value) {
+        if (value == null || value.isEmpty()) {
+            return "";
+        }
+        return Character.toUpperCase(value.charAt(0)) + value.substring(1);
+    }
+
+    private String getSystemProperty(String key, String defaultValue) {
+        try {
+            Class<?> c = Class.forName("android.os.SystemProperties");
+            Method get = c.getMethod("get", String.class, String.class);
+            return (String) get.invoke(c, key, defaultValue);
+        } catch (Exception ignored) {
+            return defaultValue;
+        }
     }
 
     private boolean isDeveloper() {
