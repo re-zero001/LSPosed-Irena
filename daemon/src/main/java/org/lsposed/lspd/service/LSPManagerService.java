@@ -302,8 +302,11 @@ public class LSPManagerService extends ILSPManagerService.Stub {
         return false;
     }
 
-    void onSystemServerDied() {
+    synchronized void onSystemServerDied() {
         guard = null;
+        pendingManager = false;
+        managerPid = -1;
+        clearManagerDispatches();
     }
 
     private static void removeManagerDispatch(IBinder binder, boolean unlink) {
@@ -317,6 +320,20 @@ public class LSPManagerService extends ILSPManagerService.Stub {
                     record.binder.unlinkToDeath(record, 0);
                 }
                 break;
+            }
+        }
+    }
+
+    private static void clearManagerDispatches() {
+        List<ManagerDispatch> records;
+        synchronized (managerDispatches) {
+            records = new ArrayList<>(managerDispatches);
+            managerDispatches.clear();
+        }
+        for (var record : records) {
+            try {
+                record.binder.unlinkToDeath(record, 0);
+            } catch (Throwable ignored) {
             }
         }
     }

@@ -38,6 +38,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.RemoteException;
+import android.os.SystemProperties;
 import android.provider.Telephony;
 import android.telephony.TelephonyManager;
 import android.util.Log;
@@ -226,6 +227,13 @@ public class LSPosedService extends ILSPosedService.Stub {
             LSPNotificationManager.cancelStatusNotification();
         }
         LSPManagerService.dispatchConfigChanged();
+    }
+
+    private void updateBootCompletedState() {
+        if ("1".equals(SystemProperties.get("sys.boot_completed"))
+                && "stopped".equals(SystemProperties.get("init.svc.bootanim"))) {
+            dispatchBootCompleted(null);
+        }
     }
 
     private void dispatchConfigurationChanged(Intent intent) {
@@ -460,6 +468,7 @@ public class LSPosedService extends ILSPosedService.Stub {
         ConfigManager.getInstance().setApi(api);
         ActivityManagerService.onSystemServerContext(IApplicationThread.Stub.asInterface(appThread), activityToken);
         registerBootCompleteReceiver();
+        updateBootCompletedState();
         registerPackageReceiver();
         registerConfigurationReceiver();
         registerSecretCodeReceiver();
@@ -475,6 +484,7 @@ public class LSPosedService extends ILSPosedService.Stub {
     }
 
     void onSystemServerDied() {
+        bootCompleted = false;
         appThread = null;
         ActivityManagerService.clearSystemServerContext();
         LSPModuleService.binderClear();
