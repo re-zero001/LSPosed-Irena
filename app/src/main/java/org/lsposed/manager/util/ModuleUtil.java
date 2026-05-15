@@ -33,6 +33,7 @@ import androidx.annotation.Nullable;
 import androidx.core.util.Pair;
 
 import org.lsposed.lspd.models.UserInfo;
+import org.lsposed.lspd.models.ModuleInfo;
 import org.lsposed.manager.App;
 import org.lsposed.manager.ConfigManager;
 import org.lsposed.manager.repo.RepoLoader;
@@ -278,6 +279,29 @@ public final class ModuleUtil {
         return modulesLoaded ? enabledModules.size() : -1;
     }
 
+    synchronized public void onModuleChanged(String packageName, int userId, boolean removed, @Nullable ModuleInfo moduleInfo) {
+        if (packageName == null) return;
+        installedModules.keySet().removeIf(key -> packageName.equals(key.first) && (removed || key.second == userId));
+        if (removed) {
+            enabledModules.removeIf(key -> packageName.equals(key.first));
+        } else if (moduleInfo == null) {
+            enabledModules.remove(Pair.create(packageName, userId));
+        } else {
+            enabledModules.removeIf(key -> packageName.equals(key.first));
+            if (moduleInfo.enabledUsers != null) {
+                for (var enabledUser : moduleInfo.enabledUsers) {
+                    enabledModules.add(Pair.create(packageName, enabledUser));
+                }
+            }
+            if (userId >= 0) {
+                var module = new InstalledModule(moduleInfo, userId);
+                installedModules.put(Pair.create(packageName, userId), module);
+                listeners.forEach(listener -> listener.onSingleModuleReloaded(module));
+            }
+        }
+        listeners.forEach(ModuleListener::onModulesReloaded);
+    }
+
     public void addListener(ModuleListener listener) {
         listeners.add(listener);
     }
@@ -372,6 +396,28 @@ public final class ModuleUtil {
                 this.targetVersion = targetVersion;
                 this.staticScope = staticScope;
             }
+        }
+
+        private InstalledModule(ModuleInfo moduleInfo, int userId) {
+            pkg = moduleInfo.packageInfo;
+            app = new ApplicationInfo(pkg.applicationInfo);
+            app.uid = userId * App.PER_USER_RANGE + moduleInfo.uid % App.PER_USER_RANGE;
+            pkg.applicationInfo = app;
+            this.userId = userId;
+            packageName = moduleInfo.packageName;
+            versionName = pkg.versionName;
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                versionCode = pkg.versionCode;
+            } else {
+                versionCode = pkg.getLongVersionCode();
+            }
+            installTime = pkg.firstInstallTime;
+            updateTime = pkg.lastUpdateTime;
+            legacy = moduleInfo.legacy;
+            minVersion = moduleInfo.minVersion;
+            targetVersion = moduleInfo.targetVersion;
+            staticScope = moduleInfo.staticScope;
+            scopeList = moduleInfo.scopeList == null ? null : new ArrayList<>(Arrays.asList(moduleInfo.scopeList));
         }
 
         public boolean isInstalledOnExternalStorage() {

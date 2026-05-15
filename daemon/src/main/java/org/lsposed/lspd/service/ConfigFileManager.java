@@ -444,15 +444,6 @@ public class ConfigFileManager {
         return properties;
     }
 
-    static boolean requiresModernModuleLoading(ZipFile apkFile) {
-        var properties = readModuleProperties(apkFile);
-        if (properties == null) return false;
-        int minApiVersion = readApiVersion(properties, "minApiVersion");
-        int targetApiVersion = readApiVersion(properties, "targetApiVersion");
-        return minApiVersion > LSPModuleService.XPOSED_API_VERSION
-                || targetApiVersion >= LSPModuleService.XPOSED_API_VERSION;
-    }
-
     private static boolean isExceptionPassthrough(Properties properties) {
         if (properties == null) {
             return false;

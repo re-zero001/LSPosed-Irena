@@ -711,7 +711,7 @@ public class ConfigManager {
                 }
 
                 if (oldModule != null &&
-                        moduleInfo.applicationInfo.sourceDir != null &&
+                        moduleInfo.packageInfo.applicationInfo.sourceDir != null &&
                         m.apkPath != null && oldModule.apkPath != null &&
                         existsInGlobalNamespace(m.apkPath) &&
                         Objects.equals(m.apkPath, oldModule.apkPath) &&
@@ -720,7 +720,7 @@ public class ConfigManager {
                         Log.d(TAG, m.packageName + " did not change, skip caching it");
                     } else {
                         // cache from system server, update application info
-                        oldModule.applicationInfo = moduleInfo.applicationInfo;
+                        oldModule.applicationInfo = moduleInfo.packageInfo.applicationInfo;
                     }
                     return false;
                 }
@@ -728,8 +728,8 @@ public class ConfigManager {
                     m.apkPath = moduleInfo.apkPath;
                     obsoletePaths.put(m.packageName, m.apkPath);
                 }
-                m.appId = moduleInfo.appId;
-                m.applicationInfo = moduleInfo.applicationInfo;
+                m.appId = moduleInfo.uid % PER_USER_RANGE;
+                m.applicationInfo = moduleInfo.packageInfo.applicationInfo;
                 m.service = oldModule != null ? oldModule.service : new LSPInjectedModuleService(m.packageName);
                 return true;
             }).forEach(m -> {
@@ -958,6 +958,7 @@ public class ConfigManager {
         });
         // Called by manager, should be async
         updateCaches(false);
+        LSPManagerService.dispatchConfigChanged();
         return true;
     }
 
@@ -973,6 +974,7 @@ public class ConfigManager {
         });
         // Called by xposed service, should be async
         updateCaches(false);
+        LSPManagerService.dispatchConfigChanged();
         return true;
     }
 
@@ -984,6 +986,7 @@ public class ConfigManager {
         });
         // Called by xposed service, should be async
         updateCaches(false);
+        LSPManagerService.dispatchConfigChanged();
         return true;
     }
 
@@ -997,6 +1000,7 @@ public class ConfigManager {
         });
         // Called by xposed service, should be async
         updateCaches(false);
+        LSPManagerService.dispatchConfigChanged();
         return true;
     }
 
@@ -1016,6 +1020,22 @@ public class ConfigManager {
                 app.userId = cursor.getInt(userIdIdx);
                 if (app.packageName.equals("lspd")) continue;
                 result.add(app);
+            }
+            return result;
+        }
+    }
+
+    Set<Integer> getEnabledUsers(String packageName) {
+        try (Cursor cursor = db.query("modules_state", new String[]{"user_id"},
+                "module_pkg_name = ? AND enabled = 1", new String[]{packageName}, null, null, null)) {
+            if (cursor == null) {
+                Log.e(TAG, "query enabled users failed");
+                return Collections.emptySet();
+            }
+            var result = new HashSet<Integer>();
+            int userIdIdx = cursor.getColumnIndex("user_id");
+            while (cursor.moveToNext()) {
+                result.add(cursor.getInt(userIdIdx));
             }
             return result;
         }
@@ -1069,6 +1089,7 @@ public class ConfigManager {
         if (changed) {
             // called by manager, should be async
             updateCaches(false);
+            LSPManagerService.dispatchModuleChanged(packageName, userId, false);
             return true;
         } else {
             return false;
@@ -1105,6 +1126,7 @@ public class ConfigManager {
             // Called by manager, should be async
             updateCaches(false);
             cacheHandler.post(() -> LSPModuleService.sendBinderForRunningModule(packageName));
+            LSPManagerService.dispatchModuleChanged(packageName, userId, false);
             return true;
         } else {
             return false;
@@ -1131,6 +1153,7 @@ public class ConfigManager {
         }
         updateModulePrefs("lspd", 0, "config", "enable_verbose_log", on);
         verboseLog = on;
+        LSPManagerService.dispatchConfigChanged();
     }
 
     public boolean verboseLog() {
@@ -1139,6 +1162,7 @@ public class ConfigManager {
 
     public void setDexObfuscate(boolean on) {
         updateModulePrefs("lspd", 0, "config", "enable_dex_obfuscate", on);
+        LSPManagerService.dispatchConfigChanged();
     }
 
     public boolean scopeRequestBlocked(String packageName, int userId) {
@@ -1150,16 +1174,19 @@ public class ConfigManager {
 
     public void blockScopeRequest(String packageName, int userId) {
         setModuleState(packageName, userId, "scope_request_blocked", true);
+        LSPManagerService.dispatchConfigChanged();
     }
 
     public void removeBlockedScopeRequest(String packageName) {
         var values = new ContentValues();
         values.put("scope_request_blocked", false);
         db.update("modules_state", values, "module_pkg_name = ?", new String[]{packageName});
+        LSPManagerService.dispatchConfigChanged();
     }
 
     public void removeBlockedScopeRequest(String packageName, int userId) {
         setModuleState(packageName, userId, "scope_request_blocked", false);
+        LSPManagerService.dispatchConfigChanged();
     }
 
     // this is for manager and should not use the cache result
@@ -1176,6 +1203,7 @@ public class ConfigManager {
     public void setEnableStatusNotification(boolean enable) {
         updateModulePrefs("lspd", 0, "config", "enable_status_notification", enable);
         enableStatusNotification = enable;
+        LSPManagerService.dispatchConfigChanged();
     }
 
     public ParcelFileDescriptor getManagerApk() {

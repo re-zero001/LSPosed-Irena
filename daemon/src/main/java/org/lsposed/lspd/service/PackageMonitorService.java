@@ -30,18 +30,24 @@ import android.content.pm.PackageManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.RemoteException;
+import android.text.TextUtils;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import java.util.zip.ZipFile;
 
 final class PackageMonitorService {
@@ -236,18 +242,91 @@ final class PackageMonitorService {
     @Nullable
     private ModuleInfo parseModuleApk(String apk, PackageInfo packageInfo, ApplicationInfo applicationInfo) throws RemoteException {
         try (var zip = new ZipFile(toGlobalNamespace(apk))) {
-            if (ConfigFileManager.readModernModuleProperties(zip) != null) {
-                return new ModuleInfo(packageInfo.packageName, apk, applicationInfo.uid, applicationInfo, packageInfo, false, collectInstalledUsers(packageInfo.packageName));
+            var legacyMinVersion = readLegacyMinVersion(zip, applicationInfo);
+            var minVersion = legacyMinVersion;
+            var targetVersion = legacyMinVersion;
+            var legacy = true;
+            var staticScope = false;
+            Set<String> scopeList = null;
+            var modernProperties = readModernModuleProperties(zip);
+            if (modernProperties != null) {
+                var modernMinVersion = readIntPart(modernProperties.getProperty("minApiVersion"), 0);
+                var modernTargetVersion = readIntPart(modernProperties.getProperty("targetApiVersion"), 0);
+                if (modernTargetVersion >= 100) {
+                    if (modernMinVersion < 100) {
+                        modernMinVersion = 100;
+                    }
+                    if (modernTargetVersion < modernMinVersion) {
+                        modernTargetVersion = modernMinVersion;
+                    }
+                    if (legacyMinVersion == 0 || modernTargetVersion != 100) {
+                        minVersion = modernMinVersion;
+                        targetVersion = modernTargetVersion;
+                        legacy = false;
+                        staticScope = TextUtils.equals(modernProperties.getProperty("staticScope", ""), "true");
+                        scopeList = readStaticScope(zip);
+                    }
+                }
             }
-            if (ConfigFileManager.requiresModernModuleLoading(zip)) {
+            if (targetVersion == 0) {
                 return null;
             }
-            if (zip.getEntry("assets/xposed_init") != null) {
-                return new ModuleInfo(packageInfo.packageName, apk, applicationInfo.uid, applicationInfo, packageInfo, true, collectInstalledUsers(packageInfo.packageName));
-            }
+            return new ModuleInfo(packageInfo.packageName, apk, applicationInfo.uid,
+                    minVersion, targetVersion, legacy, staticScope, packageInfo, scopeList,
+                    collectInstalledUsers(packageInfo.packageName));
         } catch (IOException ignored) {
         }
         return null;
+    }
+
+    @Nullable
+    private Properties readModernModuleProperties(ZipFile zip) throws IOException {
+        if (zip.getEntry("META-INF/xposed/java_init.list") == null) return null;
+        var propEntry = zip.getEntry("META-INF/xposed/module.prop");
+        if (propEntry == null) return null;
+        var properties = new Properties();
+        try (var inputStream = zip.getInputStream(propEntry)) {
+            properties.load(inputStream);
+        }
+        return properties;
+    }
+
+    private int readLegacyMinVersion(ZipFile zip, ApplicationInfo applicationInfo) {
+        if (zip.getEntry("assets/xposed_init") == null || applicationInfo.metaData == null) return 0;
+        var minVersionRaw = applicationInfo.metaData.get("xposedminversion");
+        if (minVersionRaw instanceof Integer) {
+            return (Integer) minVersionRaw;
+        } else if (minVersionRaw instanceof String) {
+            return readIntPart((String) minVersionRaw, 0);
+        }
+        return 0;
+    }
+
+    private int readIntPart(String value, int fallback) {
+        if (value == null) return fallback;
+        value = value.trim();
+        if (value.isEmpty()) return fallback;
+        var result = 0;
+        var length = value.length();
+        var offset = 0;
+        for (; offset < length; offset++) {
+            var c = value.charAt(offset);
+            if ('0' <= c && c <= '9') {
+                result = result * 10 + (c - '0');
+            } else {
+                break;
+            }
+        }
+        return offset == 0 ? fallback : result;
+    }
+
+    @Nullable
+    private Set<String> readStaticScope(ZipFile zip) throws IOException {
+        var scopeEntry = zip.getEntry("META-INF/xposed/scope.list");
+        if (scopeEntry == null) return Collections.emptySet();
+        try (var reader = new BufferedReader(new InputStreamReader(zip.getInputStream(scopeEntry), StandardCharsets.UTF_8))) {
+            return reader.lines().collect(Collectors.toSet());
+        }
     }
 
     private boolean isXposedModule(PackageInfo packageInfo, @Nullable ModuleInfo moduleInfo) {
@@ -301,20 +380,42 @@ final class PackageMonitorService {
     static final class ModuleInfo {
         final String packageName;
         final String apkPath;
-        final int appId;
-        final ApplicationInfo applicationInfo;
-        final PackageInfo packageInfo;
+        final int uid;
+        final int minVersion;
+        final int targetVersion;
         final boolean legacy;
+        final boolean staticScope;
+        final PackageInfo packageInfo;
+        final Set<String> scopeList;
         final Set<Integer> installedUsers;
 
-        ModuleInfo(String packageName, String apkPath, int appId, ApplicationInfo applicationInfo, PackageInfo packageInfo, boolean legacy, Set<Integer> installedUsers) {
+        ModuleInfo(String packageName, String apkPath, int uid, int minVersion, int targetVersion, boolean legacy, boolean staticScope,
+                   PackageInfo packageInfo, @Nullable Set<String> scopeList, Set<Integer> installedUsers) {
             this.packageName = packageName;
             this.apkPath = apkPath;
-            this.appId = appId;
-            this.applicationInfo = applicationInfo;
-            this.packageInfo = packageInfo;
+            this.uid = uid;
+            this.minVersion = minVersion;
+            this.targetVersion = targetVersion;
             this.legacy = legacy;
+            this.staticScope = staticScope;
+            this.packageInfo = packageInfo;
+            this.scopeList = scopeList;
             this.installedUsers = installedUsers;
+        }
+
+        org.lsposed.lspd.models.ModuleInfo toParcelable() {
+            var result = new org.lsposed.lspd.models.ModuleInfo();
+            result.packageName = packageName;
+            result.apkPath = apkPath;
+            result.uid = uid;
+            result.minVersion = minVersion;
+            result.targetVersion = targetVersion;
+            result.legacy = legacy;
+            result.staticScope = staticScope;
+            result.packageInfo = packageInfo;
+            result.scopeList = scopeList == null ? null : scopeList.toArray(String[]::new);
+            result.enabledUsers = ConfigManager.getInstance().getEnabledUsers(packageName).stream().mapToInt(Integer::intValue).toArray();
+            return result;
         }
     }
 

@@ -48,6 +48,7 @@ import android.view.IWindowManager;
 import androidx.annotation.NonNull;
 
 import org.lsposed.daemon.BuildConfig;
+import org.lsposed.lspd.ILSPManagerDispatchService;
 import org.lsposed.lspd.ILSPManagerService;
 import org.lsposed.lspd.models.Application;
 import org.lsposed.lspd.models.UserInfo;
@@ -56,6 +57,9 @@ import org.lsposed.lspd.util.Utils;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -67,7 +71,35 @@ import rikka.parcelablelist.ParcelableListSlice;
 public class LSPManagerService extends ILSPManagerService.Stub {
 
     private static Intent managerIntent = null;
+    private static final LinkedHashSet<ManagerDispatch> managerDispatches = new LinkedHashSet<>();
     private boolean enabled = true;
+
+    private static class ManagerDispatch implements IBinder.DeathRecipient {
+        private final IBinder binder;
+        private final ILSPManagerDispatchService dispatch;
+
+        private ManagerDispatch(@NonNull ILSPManagerDispatchService dispatch) {
+            this.dispatch = dispatch;
+            this.binder = dispatch.asBinder();
+        }
+
+        @Override
+        public void binderDied() {
+            removeManagerDispatch(binder, false);
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) return true;
+            if (!(obj instanceof ManagerDispatch)) return false;
+            return binder.equals(((ManagerDispatch) obj).binder);
+        }
+
+        @Override
+        public int hashCode() {
+            return binder.hashCode();
+        }
+    }
 
     public class ManagerGuard implements IBinder.DeathRecipient {
         private final @NonNull
@@ -274,9 +306,98 @@ public class LSPManagerService extends ILSPManagerService.Stub {
         guard = null;
     }
 
+    private static void removeManagerDispatch(IBinder binder, boolean unlink) {
+        if (binder == null) return;
+        synchronized (managerDispatches) {
+            for (Iterator<ManagerDispatch> iterator = managerDispatches.iterator(); iterator.hasNext(); ) {
+                var record = iterator.next();
+                if (!record.binder.equals(binder)) continue;
+                iterator.remove();
+                if (unlink) {
+                    record.binder.unlinkToDeath(record, 0);
+                }
+                break;
+            }
+        }
+    }
+
+    private static List<ManagerDispatch> snapshotManagerDispatches() {
+        synchronized (managerDispatches) {
+            return new ArrayList<>(managerDispatches);
+        }
+    }
+
+    static void dispatchModuleChanged(String packageName, int userId, boolean removed) {
+        PackageMonitorService.ModuleInfo moduleInfo = null;
+        if (!removed) {
+            try {
+                moduleInfo = PackageMonitorService.getInstance().getModuleInfo(packageName, userId);
+            } catch (RemoteException e) {
+                Log.w(TAG, "get module info for dispatch", e);
+            }
+        }
+        dispatchModuleChanged(packageName, userId, removed, moduleInfo);
+    }
+
+    static void dispatchModuleChanged(String packageName, int userId, boolean removed, PackageMonitorService.ModuleInfo moduleInfo) {
+        if (packageName == null) return;
+        var parcelableModuleInfo = moduleInfo == null ? null : moduleInfo.toParcelable();
+        for (var record : snapshotManagerDispatches()) {
+            try {
+                record.dispatch.onModuleChanged(packageName, userId, removed, parcelableModuleInfo);
+            } catch (RemoteException e) {
+                Log.e(TAG, "dispatch module changed to manager", e);
+                removeManagerDispatch(record.binder, false);
+            }
+        }
+    }
+
+    static void dispatchUserChanged(int userId) {
+        for (var record : snapshotManagerDispatches()) {
+            try {
+                record.dispatch.onUserChanged(userId);
+            } catch (RemoteException e) {
+                Log.e(TAG, "dispatch user changed to manager", e);
+                removeManagerDispatch(record.binder, false);
+            }
+        }
+    }
+
+    static void dispatchConfigChanged() {
+        for (var record : snapshotManagerDispatches()) {
+            try {
+                record.dispatch.onConfigChanged();
+            } catch (RemoteException e) {
+                Log.e(TAG, "dispatch config changed to manager", e);
+                removeManagerDispatch(record.binder, false);
+            }
+        }
+    }
+
     @Override
     public IBinder asBinder() {
         return super.asBinder();
+    }
+
+    @Override
+    public void registerManagerDispatch(ILSPManagerDispatchService dispatch) {
+        if (dispatch == null) return;
+        var record = new ManagerDispatch(dispatch);
+        synchronized (managerDispatches) {
+            removeManagerDispatch(record.binder, true);
+            try {
+                record.binder.linkToDeath(record, 0);
+                managerDispatches.add(record);
+            } catch (RemoteException e) {
+                Log.e(TAG, "manager dispatch service", e);
+            }
+        }
+    }
+
+    @Override
+    public void unregisterManagerDispatch(ILSPManagerDispatchService dispatch) {
+        if (dispatch == null) return;
+        removeManagerDispatch(dispatch.asBinder(), true);
     }
 
     @Override

@@ -3,6 +3,7 @@ package org.lsposed.lspd;
 import rikka.parcelablelist.ParcelableListSlice;
 import org.lsposed.lspd.models.UserInfo;
 import org.lsposed.lspd.models.Application;
+import org.lsposed.lspd.ILSPManagerDispatchService;
 
 
 interface ILSPManagerService {
@@ -89,4 +90,8 @@ interface ILSPManagerService {
     void setEnableStatusNotification(boolean enable) = 48;
 
     void removeBlockedScopeRequest(String packageName, int userId) = 49;
+
+    oneway void registerManagerDispatch(ILSPManagerDispatchService dispatch) = 52;
+
+    oneway void unregisterManagerDispatch(ILSPManagerDispatchService dispatch) = 53;
 }

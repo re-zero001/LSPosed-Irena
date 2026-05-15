@@ -108,6 +108,7 @@ public class LSPosedService extends ILSPosedService.Stub {
         var packageMonitor = PackageMonitorService.getInstance();
         var packageState = PackageMonitorService.PackageState.empty(moduleName);
         boolean isXposedModule = false;
+        boolean configChanged = false;
 
         switch (intentAction) {
             case Intent.ACTION_PACKAGE_FULLY_REMOVED -> {
@@ -115,11 +116,11 @@ public class LSPosedService extends ILSPosedService.Stub {
                 // because we only care about when the apk is gone
                 if (moduleName != null) {
                     packageState = packageMonitor.removePackage(moduleName, userId, allUsers);
-                    if (allUsers && ConfigManager.getInstance().removeModule(moduleName)) {
-                        isXposedModule = true;
-                        broadcastAndShowNotification(moduleName, userId, intent, true);
+                    var removedModule = allUsers && ConfigManager.getInstance().removeModule(moduleName);
+                    isXposedModule = removedModule || packageState.xposedModule;
+                    if (isXposedModule) {
+                        broadcastAndShowNotification(moduleName, userId, intent, true, false, packageState.moduleInfo);
                     }
-                    isXposedModule |= packageState.xposedModule;
                     LSPNotificationManager.cancelNotification(UPDATED_CHANNEL_ID, moduleName, userId);
                 }
             }
@@ -152,8 +153,9 @@ public class LSPosedService extends ILSPosedService.Stub {
                 } else if (ConfigManager.getInstance().isUidHooked(uid)) {
                     // it will auto update obsolete scope from database
                     ConfigManager.getInstance().updateAppCache();
+                    configChanged = true;
                 }
-                broadcastAndShowNotification(moduleName, userId, intent, isXposedModule);
+                broadcastAndShowNotification(moduleName, userId, intent, isXposedModule, configChanged, packageState.moduleInfo);
             }
             case Intent.ACTION_UID_REMOVED -> {
                 // when a package is removed (rather than hide) for a single user
@@ -162,14 +164,16 @@ public class LSPosedService extends ILSPosedService.Stub {
                     packageState = packageMonitor.removePackage(moduleName, userId, allUsers);
                     isXposedModule = packageState.xposedModule;
                 }
-                broadcastAndShowNotification(moduleName, userId, intent, isXposedModule);
+                broadcastAndShowNotification(moduleName, userId, intent, isXposedModule, false, null);
                 if (isXposedModule) {
                     // it will auto remove obsolete app and scope from database
                     ConfigManager.getInstance().updateCache();
                 } else if (ConfigManager.getInstance().isUidHooked(uid)) {
                     // it will auto remove obsolete scope from database
                     ConfigManager.getInstance().updateAppCache();
+                    configChanged = true;
                 }
+                if (configChanged) LSPManagerService.dispatchConfigChanged();
             }
         }
         boolean removed = Intent.ACTION_PACKAGE_FULLY_REMOVED.equals(intentAction) || Intent.ACTION_UID_REMOVED.equals(intentAction);
@@ -182,7 +186,7 @@ public class LSPosedService extends ILSPosedService.Stub {
         }
     }
 
-    private void broadcastAndShowNotification(String packageName, int userId, Intent intent, boolean isXposedModule) {
+    private void broadcastAndShowNotification(String packageName, int userId, Intent intent, boolean isXposedModule, boolean configChanged, PackageMonitorService.ModuleInfo moduleInfo) {
         Log.d(TAG, "package " + packageName + " changed, dispatching to manager");
         var action = intent.getAction();
         var allUsers = intent.getBooleanExtra(EXTRA_REMOVED_FOR_ALL_USERS, false);
@@ -190,6 +194,12 @@ public class LSPosedService extends ILSPosedService.Stub {
         intent.putExtra(Intent.EXTRA_USER, userId);
         intent.putExtra("isXposedModule", isXposedModule);
         LSPManagerService.broadcastIntent(intent);
+        if (isXposedModule) {
+            var removed = Intent.ACTION_PACKAGE_FULLY_REMOVED.equals(action) || allUsers;
+            LSPManagerService.dispatchModuleChanged(packageName, userId, removed, moduleInfo);
+        } else if (configChanged) {
+            LSPManagerService.dispatchConfigChanged();
+        }
         if (isXposedModule) {
             var scope = ConfigManager.getInstance().getModuleScope(packageName);
             boolean systemModule = scope != null && scope.parallelStream().anyMatch(app -> app.packageName.equals("system"));
@@ -204,6 +214,7 @@ public class LSPosedService extends ILSPosedService.Stub {
         int uid = intent.getIntExtra(EXTRA_USER_HANDLE, AID_NOBODY);
         if (uid == AID_NOBODY || uid <= 0) return;
         LSPManagerService.broadcastIntent(intent);
+        LSPManagerService.dispatchUserChanged(uid);
     }
 
     private void dispatchBootCompleted(Intent intent) {
@@ -214,6 +225,7 @@ public class LSPosedService extends ILSPosedService.Stub {
         } else {
             LSPNotificationManager.cancelStatusNotification();
         }
+        LSPManagerService.dispatchConfigChanged();
     }
 
     private void dispatchConfigurationChanged(Intent intent) {
