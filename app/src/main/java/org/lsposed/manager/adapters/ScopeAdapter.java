@@ -541,6 +541,8 @@ public class ScopeAdapter extends EmptyStateRecyclerView.EmptyStateAdapter<Scope
                             tmpChkList.add(application);
                         }
                     }
+                } else if (module.staticScope && !tmpChkList.contains(application)) {
+                    return;
                 } else if (shouldHideApp(info, application, tmpChkList)) {
                     return;
                 }
