@@ -33,6 +33,8 @@
 using namespace lsplant;
 
 namespace {
+constexpr jsize kMaxCallbacksPerClass = 64;
+
 struct HookItem {
     std::multimap<jint, jobject, std::greater<>> callbacks;
 private:
@@ -55,6 +57,21 @@ public:
         backup.notify_all();
     }
 };
+
+bool HasReachedCallbackClassLimit(JNIEnv *env, const HookItem *hook_item, jclass callback_class) {
+    jsize count = 0;
+    for (const auto &callback: hook_item->callbacks) {
+        auto existing_callback = callback.second;
+        if (!existing_callback) continue;
+        auto existing_class = env->GetObjectClass(existing_callback);
+        auto same_class = env->IsSameObject(existing_class, callback_class);
+        env->DeleteLocalRef(existing_class);
+        if (same_class && ++count >= kMaxCallbacksPerClass) {
+            return true;
+        }
+    }
+    return false;
+}
 
 template <class K, class V, class Hash = phmap::priv::hash_default_hash<K>,
         class Eq = phmap::priv::hash_default_eq<K>,
@@ -617,6 +634,7 @@ jobject NewInstance(JNIEnv *env, InvokeCache &cache, jobject constructor, jobjec
 namespace lspd {
 LSP_DEF_NATIVE_METHOD(jboolean, HookBridge, hookMethod, jobject hookMethod, jclass hooker,
                       jint priority, jobject callback) {
+    if (!callback) return JNI_FALSE;
     bool newHook = false;
 #ifndef NDEBUG
     struct finally {
@@ -655,6 +673,10 @@ LSP_DEF_NATIVE_METHOD(jboolean, HookBridge, hookMethod, jobject hookMethod, jcla
     jobject backup = hook_item->GetBackup();
     if (!backup) return JNI_FALSE;
     JNIMonitor monitor(env, backup);
+    auto callback_class = env->GetObjectClass(callback);
+    bool reached_limit = HasReachedCallbackClassLimit(env, hook_item, callback_class);
+    env->DeleteLocalRef(callback_class);
+    if (reached_limit) return JNI_FALSE;
     hook_item->callbacks.emplace(priority, env->NewGlobalRef(callback));
     return JNI_TRUE;
 }
