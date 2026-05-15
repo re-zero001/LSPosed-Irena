@@ -172,6 +172,7 @@ public class ServiceManager {
             @Override
             public void onSystemServerDied() {
                 Log.w(TAG, "system server died");
+                mainService.onSystemServerDied();
                 systemServerService.putBinderForSystemServer();
                 managerService.onSystemServerDied();
             }

@@ -70,8 +70,16 @@ public class LSPModuleService extends IXposedService.Stub {
 
     static void uidClear() {
         uidSet.clear();
+        binderClear();
+    }
+
+    static void binderClear() {
         sentBinderSet.clear();
         sendingBinderSet.clear();
+    }
+
+    static List<Integer> uidSnapshot() {
+        return new ArrayList<>(uidSet);
     }
 
     static void uidStarts(int uid) {

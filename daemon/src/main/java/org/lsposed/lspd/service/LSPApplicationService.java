@@ -156,6 +156,12 @@ public class LSPApplicationService extends ILSPApplicationService.Stub {
         return processes.containsKey(new Pair<>(uid, pid));
     }
 
+    void sendModuleBindersForRegisteredProcesses() {
+        for (var processInfo : processes.values()) {
+            LSPModuleService.uidStarts(processInfo.uid);
+        }
+    }
+
     @NonNull
     private ProcessInfo ensureRegistered() throws RemoteException {
         var uid = getCallingUid();

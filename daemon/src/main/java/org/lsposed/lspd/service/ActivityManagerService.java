@@ -174,6 +174,11 @@ public class ActivityManagerService {
         ActivityManagerService.token = token;
     }
 
+    public static void clearSystemServerContext() {
+        appThread = null;
+        token = null;
+    }
+
     public static boolean switchUser(int userid) throws RemoteException {
         IActivityManager am = getActivityManager();
         if (am == null) return false;
