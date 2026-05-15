@@ -61,6 +61,7 @@ public class ServiceManager {
     private static LSPSystemServerService systemServerService = null;
     private static LogcatService logcatService = null;
     private static Dex2OatService dex2OatService = null;
+    private static MonitorService monitorService = null;
 
     private static final ExecutorService executorService = Executors.newSingleThreadExecutor();
 
@@ -148,6 +149,9 @@ public class ServiceManager {
         waitSystemService(Context.APP_OPS_SERVICE);
 
         ConfigFileManager.reloadConfiguration();
+
+        monitorService = new MonitorService();
+        monitorService.start();
 
         BridgeService.send(mainService, new BridgeService.Listener() {
             @Override

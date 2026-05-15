@@ -26,6 +26,7 @@
 
 #include <map>
 #include <jni.h>
+#include <string_view>
 #include "context.h"
 
 using namespace std::literals::string_view_literals;
@@ -83,6 +84,8 @@ namespace lspd {
         lsplant::ScopedLocalRef<jobject> RequestSystemServerBinder(JNIEnv *env);
 
         lsplant::ScopedLocalRef<jobject> RequestApplicationBinderFromSystemServer(JNIEnv *env, const lsplant::ScopedLocalRef<jobject> &system_server_binder);
+
+        int RequestScopeStatusFromMonitor(std::string_view process_name, int app_id, int user_id);
 
         std::tuple<int, size_t> RequestLSPDex(JNIEnv *env, const lsplant::ScopedLocalRef<jobject> &binder);
 

@@ -184,6 +184,15 @@ namespace lspd {
             skip_ = true;
             LOGI("skip injecting into {} because it's isolated", process_name.get());
         }
+        if (!skip_ && !is_manager && process_name) {
+            auto monitor_result = Service::instance()->RequestScopeStatusFromMonitor(process_name.get(), app_id, uid / PER_USER_RANGE);
+            if (monitor_result == 0) {
+                skip_ = true;
+                LOGD("skip injecting into {} by monitor scope check", process_name.get());
+            } else if (monitor_result < 0) {
+                LOGD("monitor scope check unavailable for {}, fallback to binder", process_name.get());
+            }
+        }
         setAllowUnload(skip_);
     }
 

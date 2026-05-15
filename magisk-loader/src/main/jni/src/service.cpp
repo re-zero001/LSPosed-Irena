@@ -24,6 +24,15 @@
 #include <dobby.h>
 #include <thread>
 #include <atomic>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <fcntl.h>
+#include <string>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 #include "loader.h"
 #include "service.h"
 #include "context.h"
@@ -38,6 +47,33 @@ namespace lspd {
     std::unique_ptr<Service> Service::instance_ = std::make_unique<Service>();
 
     std::atomic<uint64_t> last_failed_id = ~0;
+    constexpr const char *MONITOR_PATH = "/data/adb/lspd/monitor";
+    constexpr uint8_t MONITOR_COMMAND_SCOPE = 2;
+
+    std::string ReadMonitorSocketName() {
+        int fd;
+        do {
+            fd = open(MONITOR_PATH, O_RDONLY | O_CLOEXEC);
+        } while (fd < 0 && errno == EINTR);
+        if (fd < 0) {
+            return {};
+        }
+
+        char buffer[sizeof(sockaddr_un::sun_path) - 1]{};
+        std::string socket_name;
+        while (socket_name.size() < sizeof(buffer)) {
+            ssize_t count;
+            do {
+                count = read(fd, buffer, sizeof(buffer) - socket_name.size());
+            } while (count < 0 && errno == EINTR);
+            if (count <= 0) {
+                break;
+            }
+            socket_name.append(buffer, static_cast<size_t>(count));
+        }
+        close(fd);
+        return socket_name;
+    }
 
     class IPCThreadState {
         static IPCThreadState* (*selfOrNullFn)();
@@ -294,6 +330,95 @@ namespace lspd {
         }
 
         return service;
+    }
+
+    int Service::RequestScopeStatusFromMonitor(std::string_view process_name, int app_id, int user_id) {
+        auto socket_name = ReadMonitorSocketName();
+        if (socket_name.empty()) {
+            return -1;
+        }
+
+        int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (fd < 0) {
+            return -1;
+        }
+        auto close_fd = [&fd]() {
+            if (fd >= 0) {
+                close(fd);
+                fd = -1;
+            }
+        };
+        auto fail = [&close_fd]() {
+            close_fd();
+            return -1;
+        };
+
+        sockaddr_un address{};
+        address.sun_family = AF_UNIX;
+        if (socket_name.size() + 1 > sizeof(address.sun_path)) {
+            return fail();
+        }
+        address.sun_path[0] = '\0';
+        memcpy(address.sun_path + 1, socket_name.data(), socket_name.size());
+        auto address_length = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + 1 + socket_name.size());
+        int connect_result;
+        do {
+            connect_result = connect(fd, reinterpret_cast<sockaddr *>(&address), address_length);
+        } while (connect_result < 0 && errno == EINTR);
+        if (connect_result < 0) {
+            return fail();
+        }
+
+        auto write_all = [](int fd, const void *data, size_t size) {
+            auto bytes = static_cast<const char *>(data);
+            while (size > 0) {
+                ssize_t count;
+                do {
+                    count = write(fd, bytes, size);
+                } while (count < 0 && errno == EINTR);
+                if (count <= 0) {
+                    return false;
+                }
+                bytes += count;
+                size -= count;
+            }
+            return true;
+        };
+
+        auto read_all = [](int fd, void *data, size_t size) {
+            auto bytes = static_cast<char *>(data);
+            while (size > 0) {
+                ssize_t count;
+                do {
+                    count = read(fd, bytes, size);
+                } while (count < 0 && errno == EINTR);
+                if (count <= 0) {
+                    return false;
+                }
+                bytes += count;
+                size -= count;
+            }
+            return true;
+        };
+
+        auto process_name_length = static_cast<int32_t>(process_name.size());
+        auto scope_id = static_cast<int32_t>(app_id);
+        auto user = static_cast<int32_t>(user_id);
+        auto command = MONITOR_COMMAND_SCOPE;
+        if (!write_all(fd, &command, sizeof(command)) ||
+            !write_all(fd, &process_name_length, sizeof(process_name_length)) ||
+            !write_all(fd, process_name.data(), process_name.size()) ||
+            !write_all(fd, &scope_id, sizeof(scope_id)) ||
+            !write_all(fd, &user, sizeof(user))) {
+            return fail();
+        }
+
+        uint8_t response = 0;
+        if (!read_all(fd, &response, sizeof(response))) {
+            return fail();
+        }
+        close_fd();
+        return response == 1 ? 1 : 0;
     }
 
     ScopedLocalRef<jobject> Service::RequestSystemServerBinder(JNIEnv *env) {
