@@ -108,6 +108,9 @@ public class RepoItemFragment extends BaseFragment implements RepoLoader.RepoLis
     OnlineModule module;
     private ReleaseAdapter releaseAdapter;
     private InformationAdapter informationAdapter;
+    private ReadmeFragment readmeFragment;
+    private boolean remoteReleasesLoading;
+    private boolean showNoMoreReleasesOnLoad;
 
     @Nullable
     @Override
@@ -251,22 +254,44 @@ public class RepoItemFragment extends BaseFragment implements RepoLoader.RepoLis
 
     @Override
     public void onModuleReleasesLoaded(OnlineModule module) {
+        if (this.module == null || !this.module.getName().equals(module.getName())) return;
+        boolean showNoMoreReleases = showNoMoreReleasesOnLoad;
+        remoteReleasesLoading = false;
+        showNoMoreReleasesOnLoad = false;
         this.module = module;
         var repoLoader = RepoLoader.getInstance();
+        if (readmeFragment != null) {
+            runOnUiThread(() -> {
+                if (readmeFragment != null) {
+                    readmeFragment.renderReadme(this);
+                }
+            });
+        }
         if (releaseAdapter != null) {
             runAsync(releaseAdapter::loadItems);
         }
-        if ((repoLoader.getReleases(module.getName()) != null ? repoLoader.getReleases(module.getName()).size() : 1) == 1) {
+        if (showNoMoreReleases && (repoLoader.getReleases(module.getName()) != null ? repoLoader.getReleases(module.getName()).size() : 1) == 1) {
             showHint(R.string.module_release_no_more, true);
         }
     }
 
     @Override
     public void onThrowable(Throwable t) {
+        remoteReleasesLoading = false;
+        showNoMoreReleasesOnLoad = false;
         if (releaseAdapter != null) {
             runAsync(releaseAdapter::loadItems);
         }
         showHint(getString(R.string.repo_load_failed, t.getLocalizedMessage()), true);
+    }
+
+    private void loadRemoteReleases(boolean showNoMoreReleases) {
+        if (module == null) return;
+        if (module.releasesLoaded && (!TextUtils.isEmpty(module.getReadmeHTML()) || showNoMoreReleases)) return;
+        showNoMoreReleasesOnLoad |= showNoMoreReleases;
+        if (remoteReleasesLoading) return;
+        remoteReleasesLoading = true;
+        RepoLoader.getInstance().loadRemoteReleases(module.getName());
     }
 
     private class InformationAdapter extends SimpleStatefulAdaptor<InformationAdapter.ViewHolder> {
@@ -445,7 +470,7 @@ public class RepoItemFragment extends BaseFragment implements RepoLoader.RepoLis
                     if (holder.progress.getVisibility() == View.GONE) {
                         holder.title.setVisibility(View.GONE);
                         holder.progress.show();
-                        RepoLoader.getInstance().loadRemoteReleases(module.getName());
+                        loadRemoteReleases(true);
                     }
                 });
             } else {
@@ -615,9 +640,32 @@ public class RepoItemFragment extends BaseFragment implements RepoLoader.RepoLis
             }
             var repoItemFragment = (RepoItemFragment) parent;
             binding = ItemRepoReadmeBinding.inflate(getLayoutInflater(), container, false);
-            repoItemFragment.renderGithubMarkdown(binding.readme, repoItemFragment.module.getReadmeHTML());
+            repoItemFragment.readmeFragment = this;
+            renderReadme(repoItemFragment);
+            if (TextUtils.isEmpty(repoItemFragment.module.getReadmeHTML())) {
+                repoItemFragment.loadRemoteReleases(false);
+            }
             borderView = binding.scrollView;
             return binding.getRoot();
+        }
+
+        void renderReadme(RepoItemFragment repoItemFragment) {
+            if (binding != null) {
+                repoItemFragment.renderGithubMarkdown(binding.readme, repoItemFragment.module.getReadmeHTML());
+            }
+        }
+
+        @Override
+        public void onDestroyView() {
+            var parent = getParentFragment();
+            if (parent instanceof RepoItemFragment) {
+                var repoItemFragment = (RepoItemFragment) parent;
+                if (repoItemFragment.readmeFragment == this) {
+                    repoItemFragment.readmeFragment = null;
+                }
+            }
+            binding = null;
+            super.onDestroyView();
         }
 
         @Override

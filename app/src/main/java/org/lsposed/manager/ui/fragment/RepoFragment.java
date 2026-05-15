@@ -146,7 +146,8 @@ public class RepoFragment extends BaseFragment implements RepoLoader.RepoListene
         final int[] count = new int[]{0};
         HashSet<String> processedModules = new HashSet<>();
         var modules = moduleUtil.getModules();
-        if (modules != null && repoLoader.isRepoLoaded()) {
+        boolean repoLoaded = repoLoader.isRepoLoaded();
+        if (modules != null && repoLoaded) {
             modules.forEach((k, v) -> {
                         if (!processedModules.contains(k.first)) {
                             var ver = repoLoader.getModuleLatestVersion(k.first);
