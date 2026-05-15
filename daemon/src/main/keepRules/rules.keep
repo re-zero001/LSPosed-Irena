@@ -19,6 +19,10 @@
     public android.os.UserHandle getUser();
 }
 
+-keep,allowoptimization class org.lsposed.lspd.models.** {
+    *;
+}
+
 -assumenosideeffects class android.util.Log {
     public static *** v(...);
     public static *** d(...);
