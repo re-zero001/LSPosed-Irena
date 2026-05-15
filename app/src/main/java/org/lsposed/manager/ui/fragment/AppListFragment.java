@@ -182,7 +182,12 @@ public class AppListFragment extends BaseFragment implements MenuProvider {
     @Override
     public void onResume() {
         super.onResume();
-        if (scopeAdapter != null) scopeAdapter.refresh();
+        if (scopeAdapter != null) {
+            scopeAdapter.refresh();
+            if (module.staticScope) {
+                showHint(R.string.module_declared_static_scope, false);
+            }
+        }
     }
 
     @Override
