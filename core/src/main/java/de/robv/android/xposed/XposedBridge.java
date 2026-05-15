@@ -418,6 +418,19 @@ public final class XposedBridge {
         }
 
         @Override
+        public boolean equals(Object obj) {
+            if (!(obj instanceof CompatHooker other)) {
+                return false;
+            }
+            return callback.equals(other.callback);
+        }
+
+        @Override
+        public int hashCode() {
+            return callback.hashCode();
+        }
+
+        @Override
         public Object intercept(XposedInterface.Chain chain) throws Throwable {
             XC_MethodHook.MethodHookParam<Executable> param = new XC_MethodHook.MethodHookParam<>();
             param.method = chain.getExecutable();

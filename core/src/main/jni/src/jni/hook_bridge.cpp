@@ -22,21 +22,25 @@
 #include "lsplant.hpp"
 #include <parallel_hashmap/phmap.h>
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <memory>
 #include <shared_mutex>
 #include <mutex>
 #include <set>
+#include <vector>
 #include <unistd.h>
 
 using namespace lsplant;
 
 namespace {
 constexpr jsize kMaxCallbacksPerClass = 64;
+using CallbackHandle = int32_t;
+constexpr CallbackHandle kInvalidCallbackHandle = -1;
 
 struct HookItem {
-    std::multimap<jint, jobject, std::greater<>> callbacks;
+    std::multimap<jint, CallbackHandle, std::greater<>> callbacks;
 private:
     std::atomic<jobject> backup {nullptr};
     static_assert(decltype(backup)::is_always_lock_free);
@@ -58,10 +62,42 @@ public:
     }
 };
 
+std::mutex callback_refs_mutex;
+std::vector<jobject> callback_refs;
+
+CallbackHandle StoreCallback(JNIEnv *env, jobject callback) {
+    auto global_callback = env->NewGlobalRef(callback);
+    if (!global_callback) return kInvalidCallbackHandle;
+    std::lock_guard lock(callback_refs_mutex);
+    if (callback_refs.size() >= static_cast<size_t>(std::numeric_limits<CallbackHandle>::max())) {
+        env->DeleteGlobalRef(global_callback);
+        return kInvalidCallbackHandle;
+    }
+    auto handle = static_cast<CallbackHandle>(callback_refs.size());
+    callback_refs.push_back(global_callback);
+    return handle;
+}
+
+jobject GetCallback(CallbackHandle handle) {
+    if (handle < 0) return nullptr;
+    std::lock_guard lock(callback_refs_mutex);
+    if (static_cast<size_t>(handle) >= callback_refs.size()) return nullptr;
+    return callback_refs[handle];
+}
+
+void ReleaseCallback(JNIEnv *env, CallbackHandle handle) {
+    if (handle < 0) return;
+    std::lock_guard lock(callback_refs_mutex);
+    if (static_cast<size_t>(handle) >= callback_refs.size()) return;
+    auto callback = callback_refs[handle];
+    callback_refs[handle] = nullptr;
+    if (callback) env->DeleteGlobalRef(callback);
+}
+
 bool HasReachedCallbackClassLimit(JNIEnv *env, const HookItem *hook_item, jclass callback_class) {
     jsize count = 0;
     for (const auto &callback: hook_item->callbacks) {
-        auto existing_callback = callback.second;
+        auto existing_callback = GetCallback(callback.second);
         if (!existing_callback) continue;
         auto existing_class = env->GetObjectClass(existing_callback);
         auto same_class = env->IsSameObject(existing_class, callback_class);
@@ -71,6 +107,10 @@ bool HasReachedCallbackClassLimit(JNIEnv *env, const HookItem *hook_item, jclass
         }
     }
     return false;
+}
+
+bool IsSameCallback(JNIEnv *env, jobject existing_callback, jobject callback) {
+    return env->IsSameObject(existing_callback, callback);
 }
 
 template <class K, class V, class Hash = phmap::priv::hash_default_hash<K>,
@@ -673,11 +713,18 @@ LSP_DEF_NATIVE_METHOD(jboolean, HookBridge, hookMethod, jobject hookMethod, jcla
     jobject backup = hook_item->GetBackup();
     if (!backup) return JNI_FALSE;
     JNIMonitor monitor(env, backup);
+    for (const auto &existing_callback: hook_item->callbacks) {
+        if (IsSameCallback(env, GetCallback(existing_callback.second), callback)) {
+            return JNI_TRUE;
+        }
+    }
     auto callback_class = env->GetObjectClass(callback);
     bool reached_limit = HasReachedCallbackClassLimit(env, hook_item, callback_class);
     env->DeleteLocalRef(callback_class);
     if (reached_limit) return JNI_FALSE;
-    hook_item->callbacks.emplace(priority, env->NewGlobalRef(callback));
+    auto callback_handle = StoreCallback(env, callback);
+    if (callback_handle == kInvalidCallbackHandle) return JNI_FALSE;
+    hook_item->callbacks.emplace(priority, callback_handle);
     return JNI_TRUE;
 }
 
@@ -692,8 +739,8 @@ LSP_DEF_NATIVE_METHOD(jboolean, HookBridge, unhookMethod, jobject hookMethod, jo
     if (!backup) return JNI_FALSE;
     JNIMonitor monitor(env, backup);
     for (auto i = hook_item->callbacks.begin(); i != hook_item->callbacks.end(); ++i) {
-        if (env->IsSameObject(i->second, callback)) {
-            env->DeleteGlobalRef(i->second);
+        if (IsSameCallback(env, GetCallback(i->second), callback)) {
+            ReleaseCallback(env, i->second);
             hook_item->callbacks.erase(i);
             return JNI_TRUE;
         }
@@ -782,7 +829,9 @@ LSP_DEF_NATIVE_METHOD(jobjectArray, HookBridge, callbackSnapshot, jobject method
     auto res = env->NewObjectArray(count, object_class, nullptr);
     for (jsize i = 0; auto callback: hook_item->callbacks) {
         if (callback.first <= maxPriority) {
-            env->SetObjectArrayElement(res, i++, env->NewLocalRef(callback.second));
+            auto local_callback = env->NewLocalRef(GetCallback(callback.second));
+            env->SetObjectArrayElement(res, i++, local_callback);
+            env->DeleteLocalRef(local_callback);
         }
     }
     return res;
