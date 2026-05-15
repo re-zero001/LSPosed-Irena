@@ -112,7 +112,18 @@ final class PackageMonitorService {
             if (isValidModuleInfo(moduleInfo, userId)) {
                 return moduleInfo;
             }
-            return updatePackageLocked(packageName, userId).moduleInfo;
+            moduleInfo = updatePackageLocked(packageName, userId).moduleInfo;
+            return isValidModuleInfo(moduleInfo, userId) ? moduleInfo : null;
+        }
+    }
+
+    List<org.lsposed.lspd.models.ModuleInfo> getInstalledModules(int userId) throws RemoteException {
+        synchronized (this) {
+            updateAllPackagesLocked();
+            return modules.values().stream()
+                    .filter(moduleInfo -> isValidModuleInfo(moduleInfo, userId))
+                    .map(ModuleInfo::toParcelable)
+                    .collect(Collectors.toList());
         }
     }
 
@@ -149,23 +160,24 @@ final class PackageMonitorService {
 
     private void updateAllPackages() {
         synchronized (this) {
-            if (!PackageService.isAlive() || !UserService.isAlive()) return;
-            var packageNames = ConcurrentHashMap.<String>newKeySet();
             try {
-                for (var user : UserService.getUsers()) {
-                    for (var packageInfo : PackageService.getInstalledPackages(MATCH_ALL_FLAGS | PackageManager.GET_META_DATA, user.id)) {
-                        if (packageInfo == null || packageInfo.applicationInfo == null) continue;
-                        if (!PackageService.isPackageAvailable(packageInfo.packageName, user.id, true)) continue;
-                        packageNames.add(packageInfo.packageName);
-                        updatePackageLocked(packageInfo, user.id);
-                    }
-                }
-                modules.keySet().retainAll(packageNames);
-                packageApks.keySet().retainAll(packageNames);
+                updateAllPackagesLocked();
             } catch (RemoteException e) {
                 Log.w(TAG, "update package monitor cache", e);
             }
         }
+    }
+
+    private void updateAllPackagesLocked() throws RemoteException {
+        if (!PackageService.isAlive()) return;
+        var packageNames = ConcurrentHashMap.<String>newKeySet();
+        for (var packageInfo : PackageService.getInstalledPackages(MATCH_ALL_FLAGS | PackageManager.GET_META_DATA, 0)) {
+            if (packageInfo == null || packageInfo.applicationInfo == null) continue;
+            packageNames.add(packageInfo.packageName);
+            updatePackageLocked(packageInfo, packageInfo.applicationInfo.uid / PackageService.PER_USER_RANGE);
+        }
+        modules.keySet().retainAll(packageNames);
+        packageApks.keySet().retainAll(packageNames);
     }
 
     private PackageState updatePackageLocked(String packageName, int userId) throws RemoteException {
@@ -271,9 +283,11 @@ final class PackageMonitorService {
             if (targetVersion == 0) {
                 return null;
             }
+            var installedUsers = collectInstalledUsers(packageInfo.packageName);
+            installedUsers.add(applicationInfo.uid / PackageService.PER_USER_RANGE);
             return new ModuleInfo(packageInfo.packageName, apk, applicationInfo.uid,
                     minVersion, targetVersion, legacy, staticScope, packageInfo, scopeList,
-                    collectInstalledUsers(packageInfo.packageName));
+                    installedUsers);
         } catch (IOException ignored) {
         }
         return null;
@@ -414,6 +428,7 @@ final class PackageMonitorService {
             result.staticScope = staticScope;
             result.packageInfo = packageInfo;
             result.scopeList = scopeList == null ? null : scopeList.toArray(String[]::new);
+            result.installedUsers = installedUsers.stream().mapToInt(Integer::intValue).toArray();
             result.enabledUsers = ConfigManager.getInstance().getEnabledUsers(packageName).stream().mapToInt(Integer::intValue).toArray();
             return result;
         }

@@ -3,6 +3,7 @@ package org.lsposed.lspd;
 import rikka.parcelablelist.ParcelableListSlice;
 import org.lsposed.lspd.models.UserInfo;
 import org.lsposed.lspd.models.Application;
+import org.lsposed.lspd.models.ModuleInfo;
 import org.lsposed.lspd.ILSPManagerDispatchService;
 
 
@@ -94,4 +95,8 @@ interface ILSPManagerService {
     oneway void registerManagerDispatch(ILSPManagerDispatchService dispatch) = 52;
 
     oneway void unregisterManagerDispatch(ILSPManagerDispatchService dispatch) = 53;
+
+    ParcelableListSlice<ModuleInfo> getInstalledModules(int userId) = 54;
+
+    ModuleInfo getModuleInfo(String packageName, int userId) = 55;
 }

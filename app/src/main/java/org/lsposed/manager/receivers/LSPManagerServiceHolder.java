@@ -69,6 +69,7 @@ public class LSPManagerServiceHolder implements IBinder.DeathRecipient {
         linkToDeath(binder);
         service = ILSPManagerService.Stub.asInterface(binder);
         registerDispatch();
+        App.getExecutorService().submit(() -> ModuleUtil.getInstance().reloadInstalledModules());
     }
 
     private void linkToDeath(IBinder binder) {

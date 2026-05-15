@@ -418,6 +418,17 @@ public class LSPManagerService extends ILSPManagerService.Stub {
     }
 
     @Override
+    public ParcelableListSlice<org.lsposed.lspd.models.ModuleInfo> getInstalledModules(int userId) throws RemoteException {
+        return new ParcelableListSlice<>(PackageMonitorService.getInstance().getInstalledModules(userId));
+    }
+
+    @Override
+    public org.lsposed.lspd.models.ModuleInfo getModuleInfo(String packageName, int userId) throws RemoteException {
+        var moduleInfo = PackageMonitorService.getInstance().getModuleInfo(packageName, userId);
+        return moduleInfo == null ? null : moduleInfo.toParcelable();
+    }
+
+    @Override
     public int getXposedApiVersion() {
         return LSPModuleService.XPOSED_API_VERSION;
     }

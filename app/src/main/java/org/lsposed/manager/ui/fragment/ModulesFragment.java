@@ -228,13 +228,19 @@ public class ModulesFragment extends BaseFragment implements ModuleUtil.ModuleLi
 
     @Override
     public void onSingleModuleReloaded(ModuleUtil.InstalledModule module) {
-        forEachAdaptor(ModuleAdapter::refresh);
+        runOnUiThread(() -> forEachAdaptor(ModuleAdapter::refresh));
     }
 
     @Override
     public void onModulesReloaded() {
         var users = moduleUtil.getUsers();
         if (users == null) return;
+        var userSnapshot = new ArrayList<>(users);
+        runOnUiThread(() -> reloadModules(userSnapshot));
+    }
+
+    private void reloadModules(List<UserInfo> users) {
+        if (binding == null || pagerAdapter == null) return;
 
         if (users.size() != 1) {
             binding.viewPager.setUserInputEnabled(true);
@@ -258,13 +264,13 @@ public class ModulesFragment extends BaseFragment implements ModuleUtil.ModuleLi
         }
         adapters = tmp;
         forEachAdaptor(ModuleAdapter::refresh);
-        runOnUiThread(pagerAdapter::notifyDataSetChanged);
+        pagerAdapter.notifyDataSetChanged();
         updateModuleSummary();
     }
 
     @Override
     public void onRepoLoaded() {
-        forEachAdaptor(ModuleAdapter::refresh);
+        runOnUiThread(() -> forEachAdaptor(ModuleAdapter::refresh));
     }
 
     private void updateModuleSummary() {
@@ -395,12 +401,14 @@ public class ModulesFragment extends BaseFragment implements ModuleUtil.ModuleLi
             int userId = arguments.getInt("user_id");
             binding = SwiperefreshRecyclerviewBinding.inflate(getLayoutInflater(), container, false);
             adapter = fragment.adapters.get(userId);
-            binding.recyclerView.setAdapter(adapter);
+            if (adapter != null) {
+                binding.recyclerView.setAdapter(adapter);
+                binding.swipeRefreshLayout.setOnRefreshListener(adapter::fullRefresh);
+                adapter.registerAdapterDataObserver(observer);
+            }
             binding.recyclerView.setLayoutManager(new LinearLayoutManager(requireActivity()));
-            binding.swipeRefreshLayout.setOnRefreshListener(adapter::fullRefresh);
             binding.swipeRefreshLayout.setProgressViewEndTarget(true, binding.swipeRefreshLayout.getProgressViewEndOffset());
             RecyclerViewKt.fixEdgeEffect(binding.recyclerView, false, true);
-            adapter.registerAdapterDataObserver(observer);
             return binding.getRoot();
         }
 
@@ -409,10 +417,12 @@ public class ModulesFragment extends BaseFragment implements ModuleUtil.ModuleLi
             if (parent instanceof ModulesFragment moduleFragment) {
                 binding.recyclerView.getBorderViewDelegate().setBorderVisibilityChangedListener((top, oldTop, bottom, oldBottom) -> moduleFragment.binding.appBar.setLifted(!top));
                 moduleFragment.binding.appBar.setLifted(!binding.recyclerView.getBorderViewDelegate().isShowingTopBorder());
-                moduleFragment.searchView.addOnAttachStateChangeListener(searchViewLocker);
-                binding.recyclerView.setNestedScrollingEnabled(moduleFragment.searchView.isIconified());
+                if (moduleFragment.searchView != null) {
+                    moduleFragment.searchView.addOnAttachStateChangeListener(searchViewLocker);
+                    binding.recyclerView.setNestedScrollingEnabled(moduleFragment.searchView.isIconified());
+                }
                 View.OnClickListener l = v -> {
-                    if (moduleFragment.searchView.isIconified()) {
+                    if (moduleFragment.searchView == null || moduleFragment.searchView.isIconified()) {
                         binding.recyclerView.smoothScrollToPosition(0);
                         moduleFragment.binding.appBar.setExpanded(true, true);
                     }
@@ -425,7 +435,7 @@ public class ModulesFragment extends BaseFragment implements ModuleUtil.ModuleLi
         void detachListeners() {
             binding.recyclerView.getBorderViewDelegate().setBorderVisibilityChangedListener(null);
             var parent = getParentFragment();
-            if (parent instanceof ModulesFragment moduleFragment) {
+            if (parent instanceof ModulesFragment moduleFragment && moduleFragment.searchView != null) {
                 moduleFragment.searchView.removeOnAttachStateChangeListener(searchViewLocker);
                 binding.recyclerView.setNestedScrollingEnabled(true);
             }
@@ -445,7 +455,9 @@ public class ModulesFragment extends BaseFragment implements ModuleUtil.ModuleLi
 
         @Override
         public void onDestroyView() {
-            adapter.unregisterAdapterDataObserver(observer);
+            if (adapter != null) {
+                adapter.unregisterAdapterDataObserver(observer);
+            }
             super.onDestroyView();
         }
 

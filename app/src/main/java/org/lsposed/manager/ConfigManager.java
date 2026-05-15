@@ -29,6 +29,7 @@ import android.util.Log;
 
 import org.lsposed.lspd.ILSPManagerService;
 import org.lsposed.lspd.models.Application;
+import org.lsposed.lspd.models.ModuleInfo;
 import org.lsposed.lspd.models.UserInfo;
 import org.lsposed.manager.adapters.ScopeAdapter;
 import org.lsposed.manager.receivers.LSPManagerServiceHolder;
@@ -88,6 +89,24 @@ public class ConfigManager {
         } catch (RemoteException e) {
             Log.e(App.TAG, Log.getStackTraceString(e));
             return new ArrayList<>();
+        }
+    }
+
+    public static List<ModuleInfo> getInstalledModules(int userId) {
+        try {
+            return LSPManagerServiceHolder.getService().getInstalledModules(userId).getList();
+        } catch (RemoteException e) {
+            Log.e(App.TAG, Log.getStackTraceString(e));
+            return new ArrayList<>();
+        }
+    }
+
+    public static ModuleInfo getModuleInfo(String packageName, int userId) {
+        try {
+            return LSPManagerServiceHolder.getService().getModuleInfo(packageName, userId);
+        } catch (RemoteException e) {
+            Log.e(App.TAG, Log.getStackTraceString(e));
+            return null;
         }
     }
 

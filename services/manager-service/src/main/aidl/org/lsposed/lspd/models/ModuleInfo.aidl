@@ -12,5 +12,6 @@ parcelable ModuleInfo {
     boolean staticScope;
     PackageInfo packageInfo;
     String[] scopeList;
+    int[] installedUsers;
     int[] enabledUsers;
 }

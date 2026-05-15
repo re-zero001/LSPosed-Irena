@@ -23,10 +23,7 @@ package org.lsposed.manager.util;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.content.pm.PackageManager.NameNotFoundException;
 import android.os.Build;
-import android.text.TextUtils;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -39,21 +36,14 @@ import org.lsposed.manager.ConfigManager;
 import org.lsposed.manager.repo.RepoLoader;
 import org.lsposed.manager.repo.model.OnlineModule;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Collectors;
-import java.util.zip.ZipFile;
 
 public final class ModuleUtil {
     // xposedminversion below this
@@ -66,10 +56,6 @@ public final class ModuleUtil {
     private List<UserInfo> users = new ArrayList<>();
     private Map<Pair<String, Integer>, InstalledModule> installedModules = new HashMap<>();
     private boolean modulesLoaded = false;
-
-    static final int MATCH_ANY_USER = 0x00400000; // PackageManager.MATCH_ANY_USER
-
-    static final int MATCH_ALL_FLAGS = PackageManager.MATCH_DISABLED_COMPONENTS | PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE | PackageManager.MATCH_UNINSTALLED_PACKAGES | MATCH_ANY_USER;
 
     private ModuleUtil() {
         pm = App.getInstance().getPackageManager();
@@ -87,91 +73,6 @@ public final class ModuleUtil {
         return instance;
     }
 
-    public static int extractIntPart(String str) {
-        if (str == null) {
-            return 0;
-        }
-        int result = 0, length = str.length();
-        for (int offset = 0; offset < length; offset++) {
-            char c = str.charAt(offset);
-            if ('0' <= c && c <= '9')
-                result = result * 10 + (c - '0');
-            else
-                break;
-        }
-        return result;
-    }
-
-    private static int getTargetApiVersion(ZipFile zip) throws IOException {
-        var propEntry = zip.getEntry("META-INF/xposed/module.prop");
-        if (propEntry == null) {
-            return 0;
-        }
-        var prop = new Properties();
-        try (var in = zip.getInputStream(propEntry)) {
-            prop.load(in);
-        }
-        return extractIntPart(prop.getProperty("targetApiVersion"));
-    }
-
-    private static boolean isOutdatedModernModule(ZipFile zip) throws IOException {
-        int apiVersion = ConfigManager.getXposedApiVersion();
-        int targetApiVersion = getTargetApiVersion(zip);
-        return zip.getEntry("META-INF/xposed/java_init.list") != null
-                && apiVersion > 0
-                && targetApiVersion >= MIN_OUTDATED_MODERN_MODULE_API
-                && targetApiVersion < apiVersion;
-    }
-
-    public static ZipFile getModernModuleApk(ApplicationInfo info) {
-        String[] apks;
-        if (info.splitSourceDirs != null) {
-            apks = Arrays.copyOf(info.splitSourceDirs, info.splitSourceDirs.length + 1);
-            apks[info.splitSourceDirs.length] = info.sourceDir;
-        } else apks = new String[]{info.sourceDir};
-        ZipFile zip = null;
-        for (var apk : apks) {
-            try {
-                zip = new ZipFile(apk);
-                int apiVersion = ConfigManager.getXposedApiVersion();
-                if (zip.getEntry("META-INF/xposed/java_init.list") != null
-                        && apiVersion > 0
-                        && getTargetApiVersion(zip) >= apiVersion) {
-                    return zip;
-                }
-                zip.close();
-                zip = null;
-            } catch (IOException ignored) {
-            }
-        }
-        return zip;
-    }
-
-    public static ZipFile getOutdatedModernModuleApk(ApplicationInfo info) {
-        String[] apks;
-        if (info.splitSourceDirs != null) {
-            apks = Arrays.copyOf(info.splitSourceDirs, info.splitSourceDirs.length + 1);
-            apks[info.splitSourceDirs.length] = info.sourceDir;
-        } else apks = new String[]{info.sourceDir};
-        ZipFile zip = null;
-        for (var apk : apks) {
-            try {
-                zip = new ZipFile(apk);
-                if (isOutdatedModernModule(zip)) {
-                    return zip;
-                }
-                zip.close();
-                zip = null;
-            } catch (IOException ignored) {
-            }
-        }
-        return zip;
-    }
-
-    public static boolean isLegacyModule(ApplicationInfo info) {
-        return info.metaData != null && info.metaData.containsKey("xposedminversion");
-    }
-
     synchronized public void reloadInstalledModules() {
         modulesLoaded = false;
         if (!ConfigManager.isBinderAlive()) {
@@ -181,15 +82,17 @@ public final class ModuleUtil {
 
         Map<Pair<String, Integer>, InstalledModule> modules = new HashMap<>();
         var users = ConfigManager.getUsers();
-        for (PackageInfo pkg : ConfigManager.getInstalledPackagesFromAllUsers(PackageManager.GET_META_DATA | MATCH_ALL_FLAGS, false)) {
-            ApplicationInfo app = pkg.applicationInfo;
-
-            var modernApk = getModernModuleApk(app);
-            var legacy = isLegacyModule(app);
-            var outdatedModernApk = modernApk == null && !legacy ? getOutdatedModernModuleApk(app) : null;
-            if (modernApk != null || legacy || outdatedModernApk != null) {
-                modules.computeIfAbsent(Pair.create(pkg.packageName, app.uid / App.PER_USER_RANGE),
-                        k -> new InstalledModule(pkg, modernApk != null ? modernApk : outdatedModernApk));
+        var enabled = new HashSet<Pair<String, Integer>>();
+        for (var moduleInfo : ConfigManager.getInstalledModules(-1)) {
+            if (moduleInfo.installedUsers != null) {
+                for (var userId : moduleInfo.installedUsers) {
+                    modules.put(Pair.create(moduleInfo.packageName, userId), new InstalledModule(moduleInfo, userId));
+                }
+            }
+            if (moduleInfo.enabledUsers != null) {
+                for (var userId : moduleInfo.enabledUsers) {
+                    enabled.add(Pair.create(moduleInfo.packageName, userId));
+                }
             }
         }
 
@@ -197,9 +100,7 @@ public final class ModuleUtil {
 
         this.users = users;
 
-        enabledModules = ConfigManager.getEnabledModules().stream()
-                .map(module -> Pair.create(module.packageName, module.userId))
-                .collect(Collectors.toCollection(HashSet::new));
+        enabledModules = enabled;
         modulesLoaded = true;
         listeners.forEach(ModuleListener::onModulesReloaded);
     }
@@ -209,39 +110,15 @@ public final class ModuleUtil {
         return modulesLoaded ? users : null;
     }
 
-    public InstalledModule reloadSingleModule(String packageName, int userId) {
+    synchronized public InstalledModule reloadSingleModule(String packageName, int userId) {
         return reloadSingleModule(packageName, userId, false);
     }
 
-    public InstalledModule reloadSingleModule(String packageName, int userId, boolean packageFullyRemoved) {
-        if (packageFullyRemoved && isModuleEnabled(packageName, userId)) {
-            enabledModules.remove(Pair.create(packageName, userId));
-            listeners.forEach(ModuleListener::onModulesReloaded);
-        }
-        PackageInfo pkg;
-
-        try {
-            pkg = ConfigManager.getPackageInfo(packageName, PackageManager.GET_META_DATA, userId);
-        } catch (NameNotFoundException e) {
-            InstalledModule old = installedModules.remove(Pair.create(packageName, userId));
-            if (old != null) listeners.forEach(i -> i.onSingleModuleReloaded(old));
-            return null;
-        }
-
-        ApplicationInfo app = pkg.applicationInfo;
-        var modernApk = getModernModuleApk(app);
-        var legacy = isLegacyModule(app);
-        var outdatedModernApk = modernApk == null && !legacy ? getOutdatedModernModuleApk(app) : null;
-        if (modernApk != null || legacy || outdatedModernApk != null) {
-            InstalledModule module = new InstalledModule(pkg, modernApk != null ? modernApk : outdatedModernApk);
-            installedModules.put(Pair.create(packageName, userId), module);
-            listeners.forEach(i -> i.onSingleModuleReloaded(module));
-            return module;
-        } else {
-            InstalledModule old = installedModules.remove(Pair.create(packageName, userId));
-            if (old != null) listeners.forEach(i -> i.onSingleModuleReloaded(old));
-            return null;
-        }
+    synchronized public InstalledModule reloadSingleModule(String packageName, int userId, boolean packageFullyRemoved) {
+        var moduleInfo = packageFullyRemoved ? null : ConfigManager.getModuleInfo(packageName, userId);
+        var module = updateModuleCache(packageName, userId, packageFullyRemoved, moduleInfo);
+        listeners.forEach(ModuleListener::onModulesReloaded);
+        return module;
     }
 
     @Nullable
@@ -280,26 +157,51 @@ public final class ModuleUtil {
     }
 
     synchronized public void onModuleChanged(String packageName, int userId, boolean removed, @Nullable ModuleInfo moduleInfo) {
-        if (packageName == null) return;
-        installedModules.keySet().removeIf(key -> packageName.equals(key.first) && (removed || key.second == userId));
-        if (removed) {
-            enabledModules.removeIf(key -> packageName.equals(key.first));
-        } else if (moduleInfo == null) {
-            enabledModules.remove(Pair.create(packageName, userId));
-        } else {
-            enabledModules.removeIf(key -> packageName.equals(key.first));
-            if (moduleInfo.enabledUsers != null) {
-                for (var enabledUser : moduleInfo.enabledUsers) {
-                    enabledModules.add(Pair.create(packageName, enabledUser));
-                }
-            }
-            if (userId >= 0) {
-                var module = new InstalledModule(moduleInfo, userId);
-                installedModules.put(Pair.create(packageName, userId), module);
-                listeners.forEach(listener -> listener.onSingleModuleReloaded(module));
+        updateModuleCache(packageName, userId, removed, moduleInfo);
+        listeners.forEach(ModuleListener::onModulesReloaded);
+    }
+
+    @Nullable
+    private InstalledModule updateModuleCache(String packageName, int userId, boolean removed, @Nullable ModuleInfo moduleInfo) {
+        if (packageName == null) return null;
+        installedModules.keySet().removeIf(key -> packageName.equals(key.first)
+                && (removed || key.second == userId || moduleInfo != null && !contains(moduleInfo.installedUsers, key.second)));
+        enabledModules.removeIf(key -> packageName.equals(key.first)
+                && (removed || moduleInfo != null || key.second == userId));
+        if (removed || moduleInfo == null) {
+            return null;
+        }
+        if (moduleInfo.enabledUsers != null) {
+            for (var enabledUser : moduleInfo.enabledUsers) {
+                enabledModules.add(Pair.create(packageName, enabledUser));
             }
         }
-        listeners.forEach(ModuleListener::onModulesReloaded);
+        InstalledModule result = null;
+        if (moduleInfo.installedUsers != null) {
+            for (var installedUser : moduleInfo.installedUsers) {
+                var module = new InstalledModule(moduleInfo, installedUser);
+                installedModules.put(Pair.create(packageName, installedUser), module);
+                if (installedUser == userId) {
+                    result = module;
+                }
+            }
+        } else if (userId >= 0) {
+            result = new InstalledModule(moduleInfo, userId);
+            installedModules.put(Pair.create(packageName, userId), result);
+        }
+        if (result != null) {
+            var changed = result;
+            listeners.forEach(listener -> listener.onSingleModuleReloaded(changed));
+        }
+        return result;
+    }
+
+    private static boolean contains(@Nullable int[] array, int value) {
+        if (array == null) return false;
+        for (var item : array) {
+            if (item == value) return true;
+        }
+        return false;
     }
 
     public void addListener(ModuleListener listener) {
@@ -342,67 +244,10 @@ public final class ModuleUtil {
         private String description; // loaded lazily
         private List<String> scopeList; // loaded lazily
 
-        private InstalledModule(PackageInfo pkg, ZipFile modernModuleApk) {
-            app = pkg.applicationInfo;
-            this.pkg = pkg;
-            userId = pkg.applicationInfo.uid / App.PER_USER_RANGE;
-            packageName = pkg.packageName;
-            versionName = pkg.versionName;
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-                versionCode = pkg.versionCode;
-            } else {
-                versionCode = pkg.getLongVersionCode();
-            }
-            installTime = pkg.firstInstallTime;
-            updateTime = pkg.lastUpdateTime;
-            legacy = modernModuleApk == null;
-
-            if (legacy) {
-                Object minVersionRaw = app.metaData.get("xposedminversion");
-                if (minVersionRaw instanceof Integer) {
-                    minVersion = (Integer) minVersionRaw;
-                } else if (minVersionRaw instanceof String) {
-                    minVersion = extractIntPart((String) minVersionRaw);
-                } else {
-                    minVersion = 0;
-                }
-                targetVersion = minVersion; // legacy modules don't have a target version
-                staticScope = false;
-            } else {
-                int minVersion = 100;
-                int targetVersion = 100;
-                boolean staticScope = false;
-                try (modernModuleApk) {
-                    var propEntry = modernModuleApk.getEntry("META-INF/xposed/module.prop");
-                    if (propEntry != null) {
-                        var prop = new Properties();
-                        prop.load(modernModuleApk.getInputStream(propEntry));
-                        minVersion = extractIntPart(prop.getProperty("minApiVersion"));
-                        targetVersion = extractIntPart(prop.getProperty("targetApiVersion"));
-                        staticScope = TextUtils.equals(prop.getProperty("staticScope"), "true");
-                    }
-                    var scopeEntry = modernModuleApk.getEntry("META-INF/xposed/scope.list");
-                    if (scopeEntry != null) {
-                        try (var reader = new BufferedReader(new InputStreamReader(modernModuleApk.getInputStream(scopeEntry)))) {
-                            scopeList = reader.lines().collect(Collectors.toList());
-                        }
-                    } else {
-                        scopeList = Collections.emptyList();
-                    }
-                } catch (IOException | OutOfMemoryError e) {
-                    Log.e(App.TAG, "Error while closing modern module APK", e);
-                }
-                this.minVersion = minVersion;
-                this.targetVersion = targetVersion;
-                this.staticScope = staticScope;
-            }
-        }
-
         private InstalledModule(ModuleInfo moduleInfo, int userId) {
             pkg = moduleInfo.packageInfo;
             app = new ApplicationInfo(pkg.applicationInfo);
             app.uid = userId * App.PER_USER_RANGE + moduleInfo.uid % App.PER_USER_RANGE;
-            pkg.applicationInfo = app;
             this.userId = userId;
             packageName = moduleInfo.packageName;
             versionName = pkg.versionName;
