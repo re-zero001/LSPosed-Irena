@@ -881,141 +881,112 @@ public final class XposedHelpers {
         }
     }
 
+    private static void setFieldValue(Field field, Object obj, Class<?> primitiveType, Object value) {
+        if (UnsafeFieldSetter.shouldBypass(field)) {
+            UnsafeFieldSetter.set(field, primitiveType, obj, value);
+            return;
+        }
+        try {
+            setFieldValueReflectively(field, obj, primitiveType, value);
+        } catch (IllegalAccessException e) {
+            try {
+                UnsafeFieldSetter.set(field, primitiveType, obj, value);
+            } catch (RuntimeException | Error fallbackFailure) {
+                XposedBridge.log(e);
+                throw fallbackFailure;
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        }
+    }
+
+    private static void setFieldValueReflectively(Field field, Object obj, Class<?> primitiveType, Object value) throws IllegalAccessException {
+        if (primitiveType == null) {
+            field.set(obj, value);
+        } else if (primitiveType == Boolean.TYPE) {
+            field.setBoolean(obj, (Boolean) value);
+        } else if (primitiveType == Byte.TYPE) {
+            field.setByte(obj, (Byte) value);
+        } else if (primitiveType == Character.TYPE) {
+            field.setChar(obj, (Character) value);
+        } else if (primitiveType == Double.TYPE) {
+            field.setDouble(obj, (Double) value);
+        } else if (primitiveType == Float.TYPE) {
+            field.setFloat(obj, (Float) value);
+        } else if (primitiveType == Integer.TYPE) {
+            field.setInt(obj, (Integer) value);
+        } else if (primitiveType == Long.TYPE) {
+            field.setLong(obj, (Long) value);
+        } else if (primitiveType == Short.TYPE) {
+            field.setShort(obj, (Short) value);
+        } else {
+            throw new IllegalArgumentException("Unsupported primitive type: " + primitiveType);
+        }
+    }
+
     //#################################################################################################
 
     /**
      * Sets the value of an object field in the given object instance. A class reference is not sufficient! See also {@link #findField}.
      */
     public static void setObjectField(Object obj, String fieldName, Object value) {
-        try {
-            findField(obj.getClass(), fieldName).set(obj, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(obj.getClass(), fieldName), obj, null, value);
     }
 
     /**
      * Sets the value of a {@code boolean} field in the given object instance. A class reference is not sufficient! See also {@link #findField}.
      */
     public static void setBooleanField(Object obj, String fieldName, boolean value) {
-        try {
-            findField(obj.getClass(), fieldName).setBoolean(obj, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(obj.getClass(), fieldName), obj, Boolean.TYPE, value);
     }
 
     /**
      * Sets the value of a {@code byte} field in the given object instance. A class reference is not sufficient! See also {@link #findField}.
      */
     public static void setByteField(Object obj, String fieldName, byte value) {
-        try {
-            findField(obj.getClass(), fieldName).setByte(obj, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(obj.getClass(), fieldName), obj, Byte.TYPE, value);
     }
 
     /**
      * Sets the value of a {@code char} field in the given object instance. A class reference is not sufficient! See also {@link #findField}.
      */
     public static void setCharField(Object obj, String fieldName, char value) {
-        try {
-            findField(obj.getClass(), fieldName).setChar(obj, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(obj.getClass(), fieldName), obj, Character.TYPE, value);
     }
 
     /**
      * Sets the value of a {@code double} field in the given object instance. A class reference is not sufficient! See also {@link #findField}.
      */
     public static void setDoubleField(Object obj, String fieldName, double value) {
-        try {
-            findField(obj.getClass(), fieldName).setDouble(obj, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(obj.getClass(), fieldName), obj, Double.TYPE, value);
     }
 
     /**
      * Sets the value of a {@code float} field in the given object instance. A class reference is not sufficient! See also {@link #findField}.
      */
     public static void setFloatField(Object obj, String fieldName, float value) {
-        try {
-            findField(obj.getClass(), fieldName).setFloat(obj, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(obj.getClass(), fieldName), obj, Float.TYPE, value);
     }
 
     /**
      * Sets the value of an {@code int} field in the given object instance. A class reference is not sufficient! See also {@link #findField}.
      */
     public static void setIntField(Object obj, String fieldName, int value) {
-        try {
-            findField(obj.getClass(), fieldName).setInt(obj, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(obj.getClass(), fieldName), obj, Integer.TYPE, value);
     }
 
     /**
      * Sets the value of a {@code long} field in the given object instance. A class reference is not sufficient! See also {@link #findField}.
      */
     public static void setLongField(Object obj, String fieldName, long value) {
-        try {
-            findField(obj.getClass(), fieldName).setLong(obj, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(obj.getClass(), fieldName), obj, Long.TYPE, value);
     }
 
     /**
      * Sets the value of a {@code short} field in the given object instance. A class reference is not sufficient! See also {@link #findField}.
      */
     public static void setShortField(Object obj, String fieldName, short value) {
-        try {
-            findField(obj.getClass(), fieldName).setShort(obj, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(obj.getClass(), fieldName), obj, Short.TYPE, value);
     }
 
     //#################################################################################################
@@ -1169,135 +1140,63 @@ public final class XposedHelpers {
      * Sets the value of a static object field in the given class. See also {@link #findField}.
      */
     public static void setStaticObjectField(Class<?> clazz, String fieldName, Object value) {
-        try {
-            findField(clazz, fieldName).set(null, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(clazz, fieldName), null, null, value);
     }
 
     /**
      * Sets the value of a static {@code boolean} field in the given class. See also {@link #findField}.
      */
     public static void setStaticBooleanField(Class<?> clazz, String fieldName, boolean value) {
-        try {
-            findField(clazz, fieldName).setBoolean(null, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(clazz, fieldName), null, Boolean.TYPE, value);
     }
 
     /**
      * Sets the value of a static {@code byte} field in the given class. See also {@link #findField}.
      */
     public static void setStaticByteField(Class<?> clazz, String fieldName, byte value) {
-        try {
-            findField(clazz, fieldName).setByte(null, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(clazz, fieldName), null, Byte.TYPE, value);
     }
 
     /**
      * Sets the value of a static {@code char} field in the given class. See also {@link #findField}.
      */
     public static void setStaticCharField(Class<?> clazz, String fieldName, char value) {
-        try {
-            findField(clazz, fieldName).setChar(null, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(clazz, fieldName), null, Character.TYPE, value);
     }
 
     /**
      * Sets the value of a static {@code double} field in the given class. See also {@link #findField}.
      */
     public static void setStaticDoubleField(Class<?> clazz, String fieldName, double value) {
-        try {
-            findField(clazz, fieldName).setDouble(null, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(clazz, fieldName), null, Double.TYPE, value);
     }
 
     /**
      * Sets the value of a static {@code float} field in the given class. See also {@link #findField}.
      */
     public static void setStaticFloatField(Class<?> clazz, String fieldName, float value) {
-        try {
-            findField(clazz, fieldName).setFloat(null, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(clazz, fieldName), null, Float.TYPE, value);
     }
 
     /**
      * Sets the value of a static {@code int} field in the given class. See also {@link #findField}.
      */
     public static void setStaticIntField(Class<?> clazz, String fieldName, int value) {
-        try {
-            findField(clazz, fieldName).setInt(null, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(clazz, fieldName), null, Integer.TYPE, value);
     }
 
     /**
      * Sets the value of a static {@code long} field in the given class. See also {@link #findField}.
      */
     public static void setStaticLongField(Class<?> clazz, String fieldName, long value) {
-        try {
-            findField(clazz, fieldName).setLong(null, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(clazz, fieldName), null, Long.TYPE, value);
     }
 
     /**
      * Sets the value of a static {@code short} field in the given class. See also {@link #findField}.
      */
     public static void setStaticShortField(Class<?> clazz, String fieldName, short value) {
-        try {
-            findField(clazz, fieldName).setShort(null, value);
-        } catch (IllegalAccessException e) {
-            // should not happen
-            XposedBridge.log(e);
-            throw new IllegalAccessError(e.getMessage());
-        } catch (IllegalArgumentException e) {
-            throw e;
-        }
+        setFieldValue(findField(clazz, fieldName), null, Short.TYPE, value);
     }
 
     //#################################################################################################
