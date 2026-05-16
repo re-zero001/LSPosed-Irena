@@ -87,8 +87,6 @@ public class MainActivity extends BaseActivity implements RepoLoader.RepoListene
         repoLoader.addListener(this);
         moduleUtil.addListener(this);
 
-        onModulesReloaded();
-
         NavHostFragment navHostFragment = (NavHostFragment) getSupportFragmentManager().findFragmentById(R.id.nav_host_fragment);
         if (navHostFragment == null) {
             return;
@@ -235,7 +233,7 @@ public class MainActivity extends BaseActivity implements RepoLoader.RepoListene
     @Override
     public void onModulesReloaded() {
         onRepoLoaded();
-        setModulesSummary(moduleUtil.getEnabledModulesCount());
+        setModulesSummary(moduleUtil.getCachedEnabledModulesCount());
     }
 
     @Override
@@ -244,7 +242,7 @@ public class MainActivity extends BaseActivity implements RepoLoader.RepoListene
         if (ConfigManager.isBinderAlive()) {
             LSPManagerServiceHolder.registerDispatch();
             moduleUtil.scheduleReloadInstalledModules();
-            setModulesSummary(moduleUtil.getEnabledModulesCount());
+            setModulesSummary(moduleUtil.getCachedEnabledModulesCount());
         } else setModulesSummary(0);
         if (binding != null) {
             var nav = (NavigationBarView) binding.nav;

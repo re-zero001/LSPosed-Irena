@@ -49,12 +49,14 @@ public final class ModuleUtil {
     // xposedminversion below this
     public static int MIN_MODULE_VERSION = 2; // reject modules with
     private static ModuleUtil instance = null;
+    private final Object reloadLock = new Object();
     private final PackageManager pm;
     private final Set<ModuleListener> listeners = ConcurrentHashMap.newKeySet();
-    private HashSet<Pair<String, Integer>> enabledModules = new HashSet<>();
-    private List<UserInfo> users = new ArrayList<>();
-    private Map<Pair<String, Integer>, InstalledModule> installedModules = new HashMap<>();
-    private boolean modulesLoaded = false;
+    private volatile Set<Pair<String, Integer>> enabledModules = new HashSet<>();
+    private volatile List<UserInfo> users = new ArrayList<>();
+    private volatile Map<Pair<String, Integer>, InstalledModule> installedModules = new HashMap<>();
+    private volatile boolean modulesLoaded = false;
+    private volatile int enabledModulesCount = 0;
     private boolean reloadRunning = false;
     private boolean reloadRequested = false;
 
@@ -96,15 +98,25 @@ public final class ModuleUtil {
         });
     }
 
-    synchronized public void reloadInstalledModules() {
-        modulesLoaded = false;
+    public void reloadInstalledModules() {
+        synchronized (reloadLock) {
+            reloadInstalledModulesLocked();
+        }
+    }
+
+    private void reloadInstalledModulesLocked() {
+        synchronized (this) {
+            modulesLoaded = false;
+        }
         if (!ConfigManager.isBinderAlive()) {
-            modulesLoaded = true;
+            synchronized (this) {
+                modulesLoaded = true;
+            }
             return;
         }
 
         Map<Pair<String, Integer>, InstalledModule> modules = new HashMap<>();
-        var users = ConfigManager.getUsers();
+        var loadedUsers = ConfigManager.getUsers();
         var enabled = new HashSet<Pair<String, Integer>>();
         for (var moduleInfo : ConfigManager.getInstalledModules(-1)) {
             if (moduleInfo.installedUsers != null) {
@@ -119,12 +131,13 @@ public final class ModuleUtil {
             }
         }
 
-        installedModules = modules;
-
-        this.users = users;
-
-        enabledModules = enabled;
-        modulesLoaded = true;
+        synchronized (this) {
+            installedModules = modules;
+            users = loadedUsers;
+            enabledModules = enabled;
+            enabledModulesCount = enabled.size();
+            modulesLoaded = true;
+        }
         listeners.forEach(ModuleListener::onModulesReloaded);
     }
 
@@ -155,7 +168,7 @@ public final class ModuleUtil {
     }
 
     @Nullable
-    synchronized public Map<Pair<String, Integer>, InstalledModule> getModules() {
+    public Map<Pair<String, Integer>, InstalledModule> getModules() {
         return modulesLoaded ? installedModules : null;
     }
 
@@ -163,10 +176,15 @@ public final class ModuleUtil {
         if (!ConfigManager.setModuleEnabled(packageName, userId, enabled)) {
             return false;
         }
-        if (enabled) {
-            enabledModules.add(Pair.create(packageName, userId));
-        } else {
-            enabledModules.remove(Pair.create(packageName, userId));
+        synchronized (this) {
+            var modules = new HashSet<>(enabledModules);
+            if (enabled) {
+                modules.add(Pair.create(packageName, userId));
+            } else {
+                modules.remove(Pair.create(packageName, userId));
+            }
+            enabledModules = modules;
+            enabledModulesCount = modules.size();
         }
         return true;
     }
@@ -179,6 +197,10 @@ public final class ModuleUtil {
         return modulesLoaded ? enabledModules.size() : -1;
     }
 
+    public int getCachedEnabledModulesCount() {
+        return enabledModulesCount;
+    }
+
     synchronized public void onModuleChanged(String packageName, int userId, boolean removed, @Nullable ModuleInfo moduleInfo) {
         updateModuleCache(packageName, userId, removed, moduleInfo);
         listeners.forEach(ModuleListener::onModulesReloaded);
@@ -187,31 +209,39 @@ public final class ModuleUtil {
     @Nullable
     private InstalledModule updateModuleCache(String packageName, int userId, boolean removed, @Nullable ModuleInfo moduleInfo) {
         if (packageName == null) return null;
-        installedModules.keySet().removeIf(key -> packageName.equals(key.first)
+        var modules = new HashMap<>(installedModules);
+        var enabled = new HashSet<>(enabledModules);
+        modules.keySet().removeIf(key -> packageName.equals(key.first)
                 && (removed || key.second == userId || moduleInfo != null && !contains(moduleInfo.installedUsers, key.second)));
-        enabledModules.removeIf(key -> packageName.equals(key.first)
+        enabled.removeIf(key -> packageName.equals(key.first)
                 && (removed || moduleInfo != null || key.second == userId));
         if (removed || moduleInfo == null) {
+            installedModules = modules;
+            enabledModules = enabled;
+            enabledModulesCount = enabled.size();
             return null;
         }
         if (moduleInfo.enabledUsers != null) {
             for (var enabledUser : moduleInfo.enabledUsers) {
-                enabledModules.add(Pair.create(packageName, enabledUser));
+                enabled.add(Pair.create(packageName, enabledUser));
             }
         }
         InstalledModule result = null;
         if (moduleInfo.installedUsers != null) {
             for (var installedUser : moduleInfo.installedUsers) {
                 var module = new InstalledModule(moduleInfo, installedUser);
-                installedModules.put(Pair.create(packageName, installedUser), module);
+                modules.put(Pair.create(packageName, installedUser), module);
                 if (installedUser == userId) {
                     result = module;
                 }
             }
         } else if (userId >= 0) {
             result = new InstalledModule(moduleInfo, userId);
-            installedModules.put(Pair.create(packageName, userId), result);
+            modules.put(Pair.create(packageName, userId), result);
         }
+        installedModules = modules;
+        enabledModules = enabled;
+        enabledModulesCount = enabled.size();
         if (result != null) {
             var changed = result;
             listeners.forEach(listener -> listener.onSingleModuleReloaded(changed));
