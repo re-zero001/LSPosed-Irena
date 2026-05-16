@@ -440,7 +440,7 @@ public class ConfigFileManager {
         int minApiVersion = readApiVersion(properties, "minApiVersion");
         int targetApiVersion = readApiVersion(properties, "targetApiVersion");
         if (minApiVersion > LSPModuleService.XPOSED_API_VERSION) return null;
-        if (targetApiVersion < LSPModuleService.XPOSED_API_VERSION) return null;
+        if (targetApiVersion < 100) return null;
         return properties;
     }
 
@@ -464,8 +464,10 @@ public class ConfigFileManager {
             if (properties != null && readApiVersion(properties, "minApiVersion") > LSPModuleService.XPOSED_API_VERSION) {
                 return null;
             }
-            if (properties != null && readApiVersion(properties, "targetApiVersion") >= LSPModuleService.XPOSED_API_VERSION) {
+            var targetApiVersion = properties == null ? 0 : readApiVersion(properties, "targetApiVersion");
+            if (properties != null && targetApiVersion >= 100) {
                 file.legacy = false;
+                file.modernApiVersion = targetApiVersion;
                 readName(apkFile, "META-INF/xposed/java_init.list", moduleClassNames);
                 readName(apkFile, "META-INF/xposed/native_init.list", moduleLibraryNames);
                 file.exceptionPassthrough = isExceptionPassthrough(properties);

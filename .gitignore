@@ -4,5 +4,6 @@
 /.idea
 .DS_Store
 /build
+/magisk-loader/gradle/modern-api-compat-plugin/build
 /captures
 /key.jks

@@ -271,13 +271,11 @@ final class PackageMonitorService {
                     if (modernTargetVersion < modernMinVersion) {
                         modernTargetVersion = modernMinVersion;
                     }
-                    if (legacyMinVersion == 0 || modernTargetVersion != 100) {
-                        minVersion = modernMinVersion;
-                        targetVersion = modernTargetVersion;
-                        legacy = false;
-                        staticScope = TextUtils.equals(modernProperties.getProperty("staticScope", ""), "true");
-                        scopeList = readStaticScope(zip);
-                    }
+                    minVersion = modernMinVersion;
+                    targetVersion = modernTargetVersion;
+                    legacy = false;
+                    staticScope = TextUtils.equals(modernProperties.getProperty("staticScope", ""), "true");
+                    scopeList = readStaticScope(zip);
                 }
             }
             if (targetVersion == 0) {

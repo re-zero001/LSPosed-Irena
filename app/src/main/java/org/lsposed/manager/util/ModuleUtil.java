@@ -48,7 +48,6 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ModuleUtil {
     // xposedminversion below this
     public static int MIN_MODULE_VERSION = 2; // reject modules with
-    public static final int MIN_OUTDATED_MODERN_MODULE_API = 100;
     private static ModuleUtil instance = null;
     private final PackageManager pm;
     private final Set<ModuleListener> listeners = ConcurrentHashMap.newKeySet();

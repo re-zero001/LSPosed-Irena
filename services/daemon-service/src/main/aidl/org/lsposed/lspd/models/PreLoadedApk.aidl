@@ -5,5 +5,6 @@ parcelable PreLoadedApk {
     List<String> moduleClassNames;
     List<String> moduleLibraryNames;
     boolean legacy;
+    int modernApiVersion;
     boolean exceptionPassthrough;
 }

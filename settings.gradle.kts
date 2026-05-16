@@ -2,6 +2,8 @@
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 pluginManagement {
+    includeBuild("magisk-loader/gradle/modern-api-compat-plugin")
+
     resolutionStrategy {
         eachPlugin {
             when (requested.id.id) {

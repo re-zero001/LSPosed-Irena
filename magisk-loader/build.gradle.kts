@@ -28,6 +28,7 @@ import java.security.MessageDigest
 plugins {
     alias(libs.plugins.agp.app)
     alias(libs.plugins.lsplugin.resopt)
+    id("org.lsposed.modern-api-compat")
 }
 
 val moduleName = "LSPosed"

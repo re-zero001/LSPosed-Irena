@@ -12,5 +12,6 @@ android {
 }
 
 dependencies {
+    compileOnly(projects.libxposed.api)
     compileOnly(libs.androidx.annotation)
 }

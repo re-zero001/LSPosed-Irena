@@ -65,6 +65,9 @@ public class LSPosedContext implements XposedInterface {
 
     public static void callOnPackageLoaded(XposedModuleInterface.PackageLoadedParam param) {
         for (XposedModule module : modules) {
+            if (ModernApiCompat.isCompatModule(module)) {
+                continue;
+            }
             try {
                 module.onPackageLoaded(param);
             } catch (Throwable t) {
@@ -122,9 +125,7 @@ public class LSPosedContext implements XposedInterface {
                     continue;
                 }
                 try {
-                    var moduleContext = (XposedModule) moduleClass.getConstructor().newInstance();
-                    moduleContext.attachFramework(ctx);
-                    moduleContext.onModuleLoaded(new XposedModuleInterface.ModuleLoadedParam() {
+                    var moduleLoadedParam = new XposedModuleInterface.ModuleLoadedParam() {
                         @Override
                         public boolean isSystemServer() {
                             return isSystemServer;
@@ -135,7 +136,18 @@ public class LSPosedContext implements XposedInterface {
                         public String getProcessName() {
                             return processName;
                         }
-                    });
+                    };
+                    XposedModule moduleContext;
+                    if (module.file.modernApiVersion < XposedInterface.API_101) {
+                        moduleContext = (XposedModule) moduleClass
+                                .getConstructor(XposedInterface.class, XposedModuleInterface.ModuleLoadedParam.class)
+                                .newInstance(ctx, moduleLoadedParam);
+                        ModernApiCompat.markCompatModule(moduleContext);
+                    } else {
+                        moduleContext = (XposedModule) moduleClass.getConstructor().newInstance();
+                        moduleContext.attachFramework(ctx);
+                        moduleContext.onModuleLoaded(moduleLoadedParam);
+                    }
                     modules.add(moduleContext);
                 } catch (Throwable e) {
                     Log.e(TAG, "    Failed to load class " + moduleClass, e);
