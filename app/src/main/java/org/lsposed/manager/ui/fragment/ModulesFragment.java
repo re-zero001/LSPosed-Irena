@@ -232,6 +232,7 @@ public class ModulesFragment extends BaseFragment implements ModuleUtil.ModuleLi
 
     @Override
     public void onModulesReloaded() {
+        updateModuleSummary();
         var users = moduleUtil.getUsers();
         if (users == null) return;
         var userSnapshot = new ArrayList<>(users);
@@ -278,6 +279,11 @@ public class ModulesFragment extends BaseFragment implements ModuleUtil.ModuleLi
             if (binding != null) {
                 binding.toolbar.setSubtitle(moduleCount == -1 ? getString(R.string.loading) : getResources().getQuantityString(R.plurals.modules_enabled_count, moduleCount, moduleCount));
                 binding.toolbarLayout.setSubtitle(binding.toolbar.getSubtitle());
+                if (moduleCount == -1) {
+                    binding.progress.show();
+                } else {
+                    binding.progress.hide();
+                }
             }
         });
     }
