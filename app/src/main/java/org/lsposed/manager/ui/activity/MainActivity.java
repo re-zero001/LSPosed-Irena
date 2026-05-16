@@ -42,6 +42,7 @@ import org.lsposed.manager.App;
 import org.lsposed.manager.ConfigManager;
 import org.lsposed.manager.R;
 import org.lsposed.manager.databinding.ActivityMainBinding;
+import org.lsposed.manager.receivers.LSPManagerServiceHolder;
 import org.lsposed.manager.repo.RepoLoader;
 import org.lsposed.manager.ui.activity.base.BaseActivity;
 import org.lsposed.manager.util.ModuleUtil;
@@ -241,6 +242,8 @@ public class MainActivity extends BaseActivity implements RepoLoader.RepoListene
     public void onResume() {
         super.onResume();
         if (ConfigManager.isBinderAlive()) {
+            LSPManagerServiceHolder.registerDispatch();
+            moduleUtil.scheduleReloadInstalledModules();
             setModulesSummary(moduleUtil.getEnabledModulesCount());
         } else setModulesSummary(0);
         if (binding != null) {
@@ -257,6 +260,14 @@ public class MainActivity extends BaseActivity implements RepoLoader.RepoListene
                     nav.getMenu().removeItem(R.id.repo_nav);
                 }
             }
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (ConfigManager.isBinderAlive()) {
+            LSPManagerServiceHolder.unregisterDispatch();
         }
     }
 

@@ -23,7 +23,6 @@ package org.lsposed.manager.adapters;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -33,6 +32,7 @@ import android.view.MenuItem;
 import org.lsposed.manager.ConfigManager;
 import org.lsposed.manager.R;
 
+import java.text.Collator;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -116,7 +116,9 @@ public class AppHelper {
     }
 
     public static Comparator<PackageInfo> getAppListComparator(int sort, PackageManager pm) {
-        ApplicationInfo.DisplayNameComparator displayNameComparator = new ApplicationInfo.DisplayNameComparator(pm);
+        var collator = Collator.getInstance();
+        Comparator<PackageInfo> displayNameComparator = (a, b) ->
+                collator.compare(getComparableLabel(a, pm), getComparableLabel(b, pm));
         return switch (sort) {
             case 7 ->
                     Collections.reverseOrder(Comparator.comparingLong((PackageInfo a) -> a.lastUpdateTime));
@@ -127,9 +129,8 @@ public class AppHelper {
             case 3 -> Collections.reverseOrder(Comparator.comparing(a -> a.packageName));
             case 2 -> Comparator.comparing(a -> a.packageName);
             case 1 ->
-                    Collections.reverseOrder((PackageInfo a, PackageInfo b) -> displayNameComparator.compare(a.applicationInfo, b.applicationInfo));
-            default ->
-                    (PackageInfo a, PackageInfo b) -> displayNameComparator.compare(a.applicationInfo, b.applicationInfo);
+                    Collections.reverseOrder(displayNameComparator);
+            default -> displayNameComparator;
         };
     }
 
@@ -165,5 +166,13 @@ public class AppHelper {
     public static CharSequence getAppLabel(PackageInfo info, PackageManager pm) {
         if (info == null || info.applicationInfo == null) return null;
         return appLabel.computeIfAbsent(info, i -> i.applicationInfo.loadLabel(pm));
+    }
+
+    private static String getComparableLabel(PackageInfo info, PackageManager pm) {
+        var label = getAppLabel(info, pm);
+        if (label != null) {
+            return label.toString();
+        }
+        return info == null ? "" : info.packageName;
     }
 }

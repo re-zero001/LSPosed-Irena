@@ -55,6 +55,8 @@ public final class ModuleUtil {
     private List<UserInfo> users = new ArrayList<>();
     private Map<Pair<String, Integer>, InstalledModule> installedModules = new HashMap<>();
     private boolean modulesLoaded = false;
+    private boolean reloadRunning = false;
+    private boolean reloadRequested = false;
 
     private ModuleUtil() {
         pm = App.getInstance().getPackageManager();
@@ -67,9 +69,31 @@ public final class ModuleUtil {
     public static synchronized ModuleUtil getInstance() {
         if (instance == null) {
             instance = new ModuleUtil();
-            App.getExecutorService().submit(instance::reloadInstalledModules);
+            instance.scheduleReloadInstalledModules();
         }
         return instance;
+    }
+
+    public void scheduleReloadInstalledModules() {
+        synchronized (this) {
+            reloadRequested = true;
+            if (reloadRunning) {
+                return;
+            }
+            reloadRunning = true;
+        }
+        App.getExecutorService().submit(() -> {
+            while (true) {
+                synchronized (this) {
+                    if (!reloadRequested) {
+                        reloadRunning = false;
+                        return;
+                    }
+                    reloadRequested = false;
+                }
+                reloadInstalledModules();
+            }
+        });
     }
 
     synchronized public void reloadInstalledModules() {
@@ -268,7 +292,7 @@ public final class ModuleUtil {
             return (app.flags & ApplicationInfo.FLAG_EXTERNAL_STORAGE) != 0;
         }
 
-        public String getAppName() {
+        public synchronized String getAppName() {
             if (appName == null)
                 appName = app.loadLabel(pm).toString();
             return appName;

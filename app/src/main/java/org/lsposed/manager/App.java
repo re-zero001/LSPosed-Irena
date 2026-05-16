@@ -218,7 +218,7 @@ public class App extends Application {
                                 App.getExecutorService().submit(() -> AppHelper.getAppList(true));
                         }
                     }
-                    case ACTION_USER_ADDED, ACTION_USER_REMOVED, ACTION_USER_INFO_CHANGED -> App.getExecutorService().submit(() -> ModuleUtil.getInstance().reloadInstalledModules());
+                    case ACTION_USER_ADDED, ACTION_USER_REMOVED, ACTION_USER_INFO_CHANGED -> ModuleUtil.getInstance().scheduleReloadInstalledModules();
                 }
             }
             //TODO FIXME

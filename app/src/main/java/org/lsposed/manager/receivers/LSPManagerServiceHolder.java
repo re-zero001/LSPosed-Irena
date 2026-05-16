@@ -38,19 +38,25 @@ public class LSPManagerServiceHolder implements IBinder.DeathRecipient {
     private static final ILSPManagerDispatchService dispatch = new ILSPManagerDispatchService.Stub() {
         @Override
         public void onModuleChanged(String packageName, int userId, boolean removed, ModuleInfo moduleInfo) {
+            if (App.getInstance() == null) {
+                return;
+            }
             App.getExecutorService().submit(() -> ModuleUtil.getInstance().onModuleChanged(packageName, userId, removed, moduleInfo));
         }
 
         @Override
         public void onUserChanged(int userId) {
-            App.getExecutorService().submit(() -> ModuleUtil.getInstance().reloadInstalledModules());
+            scheduleModuleReload();
         }
 
         @Override
         public void onConfigChanged() {
+            if (App.getInstance() == null) {
+                return;
+            }
             App.getExecutorService().submit(() -> {
                 AppHelper.getAppList(true);
-                ModuleUtil.getInstance().reloadInstalledModules();
+                ModuleUtil.getInstance().scheduleReloadInstalledModules();
             });
         }
     };
@@ -65,11 +71,39 @@ public class LSPManagerServiceHolder implements IBinder.DeathRecipient {
         return service;
     }
 
+    private static void scheduleModuleReload() {
+        if (App.getInstance() != null) {
+            App.getExecutorService().submit(() -> ModuleUtil.getInstance().scheduleReloadInstalledModules());
+        }
+    }
+
     private LSPManagerServiceHolder(IBinder binder) {
         linkToDeath(binder);
         service = ILSPManagerService.Stub.asInterface(binder);
-        registerDispatch();
-        App.getExecutorService().submit(() -> ModuleUtil.getInstance().reloadInstalledModules());
+    }
+
+    public static void registerDispatch() {
+        var managerService = service;
+        if (managerService == null) {
+            return;
+        }
+        try {
+            managerService.registerManagerDispatch(dispatch);
+        } catch (RemoteException | RuntimeException e) {
+            Log.e(App.TAG, "register manager dispatch", e);
+        }
+    }
+
+    public static void unregisterDispatch() {
+        var managerService = service;
+        if (managerService == null) {
+            return;
+        }
+        try {
+            managerService.unregisterManagerDispatch(dispatch);
+        } catch (RemoteException | RuntimeException e) {
+            Log.e(App.TAG, "unregister manager dispatch", e);
+        }
     }
 
     private void linkToDeath(IBinder binder) {
@@ -77,14 +111,6 @@ public class LSPManagerServiceHolder implements IBinder.DeathRecipient {
             binder.linkToDeath(this, 0);
         } catch (RemoteException e) {
             binderDied();
-        }
-    }
-
-    private void registerDispatch() {
-        try {
-            service.registerManagerDispatch(dispatch);
-        } catch (RemoteException | RuntimeException e) {
-            Log.e(App.TAG, "register manager dispatch", e);
         }
     }
 

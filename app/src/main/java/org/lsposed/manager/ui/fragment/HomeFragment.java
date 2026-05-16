@@ -108,6 +108,9 @@ public class HomeFragment extends BaseFragment implements MenuProvider {
     }
 
     private void updateStates(Activity activity, boolean binderAlive, boolean needUpdate) {
+        if (binding == null) {
+            return;
+        }
         if (binderAlive) {
             if (needUpdate) {
                 binding.updateTitle.setText(R.string.need_update);
@@ -173,7 +176,7 @@ public class HomeFragment extends BaseFragment implements MenuProvider {
             binding.statusSummary.setText(R.string.not_install_summary);
         }
 
-        if (ConfigManager.isBinderAlive()) {
+        if (binderAlive) {
             binding.apiVersion.setText(String.valueOf(ConfigManager.getXposedApiVersion()));
             binding.api.setText(ConfigManager.isDexObfuscateEnabled() ? R.string.enabled : R.string.not_enabled);
             binding.frameworkVersion.setText(String.format(LocaleDelegate.getDefaultLocale(), "%1$s (%2$d)", ConfigManager.getXposedVersionName(), ConfigManager.getXposedVersionCode()));

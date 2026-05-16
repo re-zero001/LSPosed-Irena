@@ -23,7 +23,6 @@ import static android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS;
 
 import android.annotation.SuppressLint;
 import android.content.Intent;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -83,8 +82,8 @@ import org.lsposed.manager.ui.widget.EmptyStateRecyclerView;
 import org.lsposed.manager.util.GlideApp;
 import org.lsposed.manager.util.ModuleUtil;
 
+import java.text.Collator;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.function.Consumer;
@@ -515,6 +514,7 @@ public class ModulesFragment extends BaseFragment implements ModuleUtil.ModuleLi
         private List<ModuleUtil.InstalledModule> showList = new ArrayList<>();
         private final UserInfo user;
         private final boolean isPick;
+        private int xposedApiVersion = -1;
         private boolean isLoaded;
         private View.OnClickListener onPickListener;
 
@@ -574,7 +574,7 @@ public class ModulesFragment extends BaseFragment implements ModuleUtil.ModuleLi
             holder.appDescription.setVisibility(View.VISIBLE);
             sb = new SpannableStringBuilder();
 
-            int installXposedVersion = ConfigManager.getXposedApiVersion();
+            int installXposedVersion = xposedApiVersion;
             String warningText = null;
             if (item.minVersion == 0) {
                 warningText = getString(R.string.no_min_version_specified);
@@ -711,43 +711,49 @@ public class ModulesFragment extends BaseFragment implements ModuleUtil.ModuleLi
         private final Runnable reloadModules = () -> {
             var modules = moduleUtil.getModules();
             if (modules == null) return;
-            Comparator<PackageInfo> cmp = AppHelper.getAppListComparator(0, pm);
             setLoaded(null, false);
+            var collator = Collator.getInstance();
+            var installXposedVersion = ConfigManager.getXposedApiVersion();
             var tmpList = new ArrayList<ModuleUtil.InstalledModule>();
-            modules.values().parallelStream()
-                    .sorted((a, b) -> {
-                        boolean aChecked = moduleUtil.isModuleEnabled(a.packageName, a.userId);
-                        boolean bChecked = moduleUtil.isModuleEnabled(b.packageName, b.userId);
-                        if (aChecked == bChecked) {
-                            var c = cmp.compare(a.pkg, b.pkg);
-                            if (c == 0) {
-                                if (a.userId == getUser().id) return -1;
-                                if (b.userId == getUser().id) return 1;
-                                else return Integer.compare(a.userId, b.userId);
-                            }
-                            return c;
-                        } else if (aChecked) {
-                            return -1;
-                        } else {
-                            return 1;
-                        }
-                    }).forEachOrdered(new Consumer<>() {
-                        private final HashSet<String> uniquer = new HashSet<>();
+            var sortedModules = new ArrayList<>(modules.values());
+            sortedModules.parallelStream().forEach(ModuleUtil.InstalledModule::getAppName);
+            var userId = getUser().id;
+            sortedModules.sort((a, b) -> {
+                boolean aChecked = moduleUtil.isModuleEnabled(a.packageName, a.userId);
+                boolean bChecked = moduleUtil.isModuleEnabled(b.packageName, b.userId);
+                if (aChecked == bChecked) {
+                    var c = collator.compare(a.getAppName(), b.getAppName());
+                    if (c == 0) {
+                        if (a.userId == userId) return -1;
+                        if (b.userId == userId) return 1;
+                        else return Integer.compare(a.userId, b.userId);
+                    }
+                    return c;
+                } else if (aChecked) {
+                    return -1;
+                } else {
+                    return 1;
+                }
+            });
+            sortedModules.forEach(new Consumer<>() {
+                private final HashSet<String> uniquer = new HashSet<>();
 
-                        @Override
-                        public void accept(ModuleUtil.InstalledModule module) {
-                            if (isPick()) {
-                                if (!uniquer.contains(module.packageName)) {
-                                    uniquer.add(module.packageName);
-                                    if (module.userId != getUser().id)
-                                        tmpList.add(module);
-                                }
-                            } else if (module.userId == getUser().id) {
+                @Override
+                public void accept(ModuleUtil.InstalledModule module) {
+                    if (isPick()) {
+                        if (!uniquer.contains(module.packageName)) {
+                            uniquer.add(module.packageName);
+                            if (module.userId != userId) {
                                 tmpList.add(module);
                             }
                         }
-                    });
+                    } else if (module.userId == userId) {
+                        tmpList.add(module);
+                    }
+                }
+            });
             String queryStr = searchView != null ? searchView.getQuery().toString() : "";
+            xposedApiVersion = installXposedVersion;
             searchList = tmpList;
             runOnUiThread(() -> getFilter().filter(queryStr));
         };
