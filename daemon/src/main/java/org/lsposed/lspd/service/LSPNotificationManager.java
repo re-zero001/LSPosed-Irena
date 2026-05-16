@@ -41,6 +41,7 @@ public class LSPNotificationManager {
     static final String UPDATED_CHANNEL_ID = "lsposed_module_updated";
     static final String SCOPE_CHANNEL_ID = "lsposed_module_scope";
     private static final String STATUS_CHANNEL_ID = "lsposed_status";
+    private static final String SAFE_MODE_CHANNEL_ID = "lsposed_safe_mode";
     private static final int STATUS_NOTIFICATION_ID = 2000;
     private static final String opPkg = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ?
             "android" : "com.android.settings";
@@ -50,6 +51,10 @@ public class LSPNotificationManager {
 
     static final String openManagerAction = UUID.randomUUID().toString();
     static final String moduleScope = UUID.randomUUID().toString();
+    static final String safeModeShowAction = UUID.randomUUID().toString();
+    static final String safeModeClearAction = UUID.randomUUID().toString();
+    static final String safeModeClearConfirmAction = UUID.randomUUID().toString();
+    static final String safeModeRebootAction = UUID.randomUUID().toString();
 
     private static INotificationManager notificationManager = null;
     private static IBinder binder = null;
@@ -179,6 +184,17 @@ public class LSPNotificationManager {
             list.add(scope);
         }
 
+        var safeMode = new NotificationChannel(SAFE_MODE_CHANNEL_ID,
+                context.getString(R.string.safe_mode_channel_name),
+                NotificationManager.IMPORTANCE_HIGH);
+        safeMode.setShowBadge(false);
+        if (hasNotificationChannelForSystem(nm, SAFE_MODE_CHANNEL_ID)) {
+            Log.d(TAG, "update notification channel: " + SAFE_MODE_CHANNEL_ID);
+            nm.updateNotificationChannelForPackage("android", 1000, safeMode);
+        } else {
+            list.add(safeMode);
+        }
+
         Log.d(TAG, "create notification channels for android: " + list);
         nm.createNotificationChannelsForPackage("android", 1000, new ParceledListSlice<>(list));
     }
@@ -220,6 +236,133 @@ public class LSPNotificationManager {
             }
         } catch (RemoteException e) {
             Log.e(TAG, "cancelStatusNotification: ", e);
+        }
+    }
+
+    private static PendingIntent getActionIntent(String action, int requestCode) {
+        var intent = new Intent(action);
+        intent.setPackage("android");
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getBroadcast(new FakeContext(), requestCode, intent, flags);
+    }
+
+    static void notifySafeModeNotification() {
+        var context = new FakeContext();
+        var openManagerIntent = new Intent(openManagerAction);
+        openManagerIntent.setPackage("android");
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        var notification = new Notification.Builder(context, SAFE_MODE_CHANNEL_ID)
+                .setContentTitle(context.getString(R.string.safe_mode_notification_title))
+                .setContentText(context.getString(R.string.safe_mode_notification_content))
+                .setSmallIcon(getNotificationIcon())
+                .setContentIntent(PendingIntent.getBroadcast(context, 5, openManagerIntent, flags))
+                .setVisibility(Notification.VISIBILITY_SECRET)
+                .setColor(0xFFF48FB1)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setStyle(new Notification.BigTextStyle().bigText(context.getString(R.string.safe_mode_notification_content)))
+                .setActions(
+                        new Notification.Action.Builder(
+                                Icon.createWithResource(context, R.drawable.ic_baseline_check_24),
+                                context.getString(R.string.safe_mode_disable_all_modules),
+                                getActionIntent(safeModeClearConfirmAction, 6))
+                                .build(),
+                        new Notification.Action.Builder(
+                                Icon.createWithResource(context, R.drawable.ic_baseline_block_24),
+                                context.getString(R.string.safe_mode_open_manager),
+                                getActionIntent(openManagerAction, 7))
+                                .build())
+                .build();
+        notification.extras.putString("android.substName", "LSPosed");
+        try {
+            var nm = getNotificationManager();
+            createNotificationChannel(nm);
+            nm.enqueueNotificationWithTag("android", opPkg, null,
+                    STATUS_NOTIFICATION_ID, notification, 0);
+        } catch (RemoteException e) {
+            Log.e(TAG, "notifySafeModeNotification: ", e);
+        }
+    }
+
+    static void notifySafeModeClearConfirmNotification(int moduleCount) {
+        var context = new FakeContext();
+        var content = context.getString(R.string.safe_mode_clear_confirm_content, moduleCount);
+        var notification = new Notification.Builder(context, SAFE_MODE_CHANNEL_ID)
+                .setContentTitle(context.getString(R.string.safe_mode_clear_confirm_title))
+                .setContentText(content)
+                .setSmallIcon(getNotificationIcon())
+                .setContentIntent(getActionIntent(openManagerAction, 8))
+                .setVisibility(Notification.VISIBILITY_SECRET)
+                .setColor(0xFFF48FB1)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setStyle(new Notification.BigTextStyle().bigText(content))
+                .setActions(
+                        new Notification.Action.Builder(
+                                Icon.createWithResource(context, R.drawable.ic_baseline_check_24),
+                                context.getString(R.string.safe_mode_yes),
+                                getActionIntent(safeModeClearAction, 9))
+                                .build(),
+                        new Notification.Action.Builder(
+                                Icon.createWithResource(context, R.drawable.ic_baseline_close_24),
+                                context.getString(R.string.safe_mode_no),
+                                getActionIntent(safeModeShowAction, 10))
+                                .build(),
+                        new Notification.Action.Builder(
+                                Icon.createWithResource(context, R.drawable.ic_baseline_block_24),
+                                context.getString(R.string.safe_mode_open_manager),
+                                getActionIntent(openManagerAction, 11))
+                                .build())
+                .build();
+        notification.extras.putString("android.substName", "LSPosed");
+        try {
+            var nm = getNotificationManager();
+            createNotificationChannel(nm);
+            nm.enqueueNotificationWithTag("android", opPkg, null,
+                    STATUS_NOTIFICATION_ID, notification, 0);
+        } catch (RemoteException e) {
+            Log.e(TAG, "notifySafeModeClearConfirmNotification: ", e);
+        }
+    }
+
+    static void notifySafeModeClearedNotification(int moduleCount) {
+        var context = new FakeContext();
+        var content = context.getString(R.string.safe_mode_cleared_content, moduleCount);
+        var notification = new Notification.Builder(context, SAFE_MODE_CHANNEL_ID)
+                .setContentTitle(context.getString(R.string.safe_mode_cleared_title))
+                .setContentText(content)
+                .setSmallIcon(getNotificationIcon())
+                .setContentIntent(getActionIntent(openManagerAction, 12))
+                .setVisibility(Notification.VISIBILITY_SECRET)
+                .setColor(0xFFF48FB1)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setStyle(new Notification.BigTextStyle().bigText(content))
+                .setActions(
+                        new Notification.Action.Builder(
+                                Icon.createWithResource(context, R.drawable.ic_baseline_block_24),
+                                context.getString(R.string.safe_mode_reboot),
+                                getActionIntent(safeModeRebootAction, 13))
+                                .build(),
+                        new Notification.Action.Builder(
+                                Icon.createWithResource(context, R.drawable.ic_baseline_close_24),
+                                context.getString(R.string.safe_mode_open_manager),
+                                getActionIntent(openManagerAction, 14))
+                                .build(),
+                        new Notification.Action.Builder(
+                                Icon.createWithResource(context, R.drawable.ic_baseline_check_24),
+                                context.getString(R.string.safe_mode_keep_waiting),
+                                getActionIntent(safeModeShowAction, 15))
+                                .build())
+                .build();
+        notification.extras.putString("android.substName", "LSPosed");
+        try {
+            var nm = getNotificationManager();
+            createNotificationChannel(nm);
+            nm.enqueueNotificationWithTag("android", opPkg, null,
+                    STATUS_NOTIFICATION_ID, notification, 0);
+        } catch (RemoteException e) {
+            Log.e(TAG, "notifySafeModeClearedNotification: ", e);
         }
     }
 

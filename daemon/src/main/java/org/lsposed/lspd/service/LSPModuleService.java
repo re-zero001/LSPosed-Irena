@@ -83,6 +83,7 @@ public class LSPModuleService extends IXposedService.Stub {
     }
 
     static void uidStarts(int uid) {
+        if (SafeModeController.isSafeMode()) return;
         if (uidSet.add(uid)) {
             sendBinderForUid(uid);
         }
@@ -95,12 +96,14 @@ public class LSPModuleService extends IXposedService.Stub {
     }
 
     static void sendBindersForRunningModules() {
+        if (SafeModeController.isSafeMode()) return;
         for (int uid : uidSet) {
             sendBinderForUid(uid);
         }
     }
 
     static void sendBinderForRunningModule(String packageName) {
+        if (SafeModeController.isSafeMode()) return;
         for (int uid : uidSet) {
             var module = ConfigManager.getInstance().getModule(uid);
             if (module != null && Objects.equals(module.packageName, packageName)) {
@@ -117,6 +120,7 @@ public class LSPModuleService extends IXposedService.Stub {
     }
 
     private static void sendBinderForModule(Module module, int uid) {
+        if (SafeModeController.isSafeMode()) return;
         if (module.file == null || module.file.legacy) {
             return;
         }
@@ -139,6 +143,9 @@ public class LSPModuleService extends IXposedService.Stub {
     private void sendBinder(int uid, ModuleBinderKey key) {
         var name = loadedModule.packageName;
         try {
+            if (SafeModeController.isSafeMode()) {
+                return;
+            }
             int userId = uid / PackageService.PER_USER_RANGE;
             if (!ConfigManager.getInstance().isModuleEnabledForUser(name, userId)) {
                 return;

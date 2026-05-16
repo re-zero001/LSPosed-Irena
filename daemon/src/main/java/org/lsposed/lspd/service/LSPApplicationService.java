@@ -118,6 +118,9 @@ public class LSPApplicationService extends ILSPApplicationService.Stub {
 
     private List<Module> getAllModulesList() throws RemoteException {
         var processInfo = ensureRegistered();
+        if (SafeModeController.shouldSkipProcess(processInfo.processName, processInfo.uid)) {
+            return Collections.emptyList();
+        }
         if (processInfo.uid == Process.SYSTEM_UID && processInfo.processName.equals("system")) {
             return ConfigManager.getInstance().getModulesForSystemServer();
         }

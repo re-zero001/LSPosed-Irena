@@ -1025,6 +1025,13 @@ public class ConfigManager {
         }
     }
 
+    public int enabledModulesCount() {
+        try (Cursor cursor = db.query(true, "modules_state", new String[]{"module_pkg_name"},
+                "enabled = 1 AND module_pkg_name != ?", new String[]{"lspd"}, null, null, null, null)) {
+            return cursor.getCount();
+        }
+    }
+
     Set<Integer> getEnabledUsers(String packageName) {
         try (Cursor cursor = db.query("modules_state", new String[]{"user_id"},
                 "module_pkg_name = ? AND enabled = 1", new String[]{packageName}, null, null, null)) {
@@ -1094,6 +1101,17 @@ public class ConfigManager {
         } else {
             return false;
         }
+    }
+
+    public int disableAllModules() {
+        var values = new ContentValues();
+        values.put("enabled", false);
+        int changed = db.update("modules_state", values, "module_pkg_name != ?", new String[]{"lspd"});
+        if (changed > 0) {
+            updateCaches(false);
+            LSPManagerService.dispatchConfigChanged();
+        }
+        return changed;
     }
 
     private boolean setModuleState(String packageName, int userId, String key, boolean value) {

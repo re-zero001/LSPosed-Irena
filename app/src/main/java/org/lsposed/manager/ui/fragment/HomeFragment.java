@@ -127,10 +127,17 @@ public class HomeFragment extends BaseFragment implements MenuProvider {
             } else {
                 binding.updateCard.setVisibility(View.GONE);
             }
+            boolean safeMode = ConfigManager.isSafeMode();
             boolean dex2oatAbnormal = ConfigManager.getDex2OatWrapperCompatibility() != ILSPManagerService.DEX2OAT_OK && !ConfigManager.dex2oatFlagsLoaded();
             var sepolicyAbnormal = !ConfigManager.isSepolicyLoaded();
             var systemServerAbnormal = !ConfigManager.systemServerRequested();
-            if (sepolicyAbnormal || systemServerAbnormal || dex2oatAbnormal) {
+            if (safeMode) {
+                binding.statusTitle.setText(R.string.safe_mode);
+                binding.statusIcon.setImageResource(R.drawable.ic_round_warning_24);
+                binding.warningCard.setVisibility(View.VISIBLE);
+                binding.warningTitle.setText(R.string.safe_mode_summary);
+                binding.warningSummary.setText(R.string.safe_mode_manager_summary);
+            } else if (sepolicyAbnormal || systemServerAbnormal || dex2oatAbnormal) {
                 binding.statusTitle.setText(R.string.partial_activated);
                 binding.statusIcon.setImageResource(R.drawable.ic_round_warning_24);
                 binding.warningCard.setVisibility(View.VISIBLE);

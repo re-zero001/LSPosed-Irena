@@ -271,12 +271,16 @@ public class LSPManagerService extends ILSPManagerService.Stub {
 
     // return true to inject manager
     synchronized boolean shouldStartManager(int pid, int uid, String processName) {
-        if (!enabled || uid != BuildConfig.MANAGER_INJECTED_UID || !BuildConfig.DEFAULT_MANAGER_PACKAGE_NAME.equals(processName))
+        if (!enabled || !isManagerProcess(uid, processName))
             return false;
         pendingManager = false;
         managerPid = pid;
         Log.d(TAG, "starting injected manager: pid = " + pid + " uid = " + uid + " processName = " + processName);
         return true;
+    }
+
+    boolean isManagerProcess(int uid, String processName) {
+        return uid == BuildConfig.MANAGER_INJECTED_UID && BuildConfig.DEFAULT_MANAGER_PACKAGE_NAME.equals(processName);
     }
 
     synchronized boolean setEnabled(boolean newValue) {
@@ -567,6 +571,16 @@ public class LSPManagerService extends ILSPManagerService.Stub {
     @Override
     public boolean systemServerRequested() {
         return ServiceManager.systemServerRequested();
+    }
+
+    @Override
+    public boolean isSafeMode() {
+        return SafeModeController.isSafeMode();
+    }
+
+    @Override
+    public int disableAllModules() {
+        return ConfigManager.getInstance().disableAllModules();
     }
 
     @Override

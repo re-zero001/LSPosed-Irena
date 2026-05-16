@@ -74,7 +74,8 @@ public class LSPosedService extends ILSPosedService.Stub {
             Log.d(TAG, "Skipped duplicated request for uid " + uid + " pid " + pid);
             return null;
         }
-        if (!ServiceManager.getManagerService().shouldStartManager(pid, uid, processName) && ConfigManager.getInstance().shouldSkipProcess(new ConfigManager.ProcessScope(processName, uid))) {
+        var shouldStartManager = ServiceManager.getManagerService().shouldStartManager(pid, uid, processName);
+        if (!shouldStartManager && (SafeModeController.isSafeMode() || ConfigManager.getInstance().shouldSkipProcess(new ConfigManager.ProcessScope(processName, uid)))) {
             Log.d(TAG, "Skipped " + processName + "/" + uid);
             return null;
         }
@@ -221,7 +222,9 @@ public class LSPosedService extends ILSPosedService.Stub {
     private void dispatchBootCompleted(Intent intent) {
         bootCompleted = true;
         var configManager = ConfigManager.getInstance();
-        if (configManager.enableStatusNotification()) {
+        if (SafeModeController.isSafeMode()) {
+            LSPNotificationManager.notifySafeModeNotification();
+        } else if (configManager.enableStatusNotification()) {
             LSPNotificationManager.notifyStatusNotification();
         } else {
             LSPNotificationManager.cancelStatusNotification();
@@ -240,7 +243,9 @@ public class LSPosedService extends ILSPosedService.Stub {
         if (!bootCompleted) return;
         ConfigFileManager.reloadConfiguration();
         var configManager = ConfigManager.getInstance();
-        if (configManager.enableStatusNotification()) {
+        if (SafeModeController.isSafeMode()) {
+            LSPNotificationManager.notifySafeModeNotification();
+        } else if (configManager.enableStatusNotification()) {
             LSPNotificationManager.notifyStatusNotification();
         } else {
             LSPNotificationManager.cancelStatusNotification();
@@ -253,6 +258,26 @@ public class LSPosedService extends ILSPosedService.Stub {
 
     private void dispatchOpenManager(Intent intent) {
         LSPManagerService.openManager(intent.getData());
+    }
+
+    private void dispatchSafeMode(Intent intent) {
+        Log.d(TAG, "dispatchSafeMode: " + intent);
+        if (intent == null || !SafeModeController.isSafeMode()) return;
+        var action = intent.getAction();
+        if (LSPNotificationManager.safeModeClearAction.equals(action)) {
+            getExecutorService().execute(() -> LSPNotificationManager.notifySafeModeClearedNotification(
+                    ConfigManager.getInstance().disableAllModules()));
+        } else if (LSPNotificationManager.safeModeClearConfirmAction.equals(action)) {
+            LSPNotificationManager.notifySafeModeClearConfirmNotification(ConfigManager.getInstance().enabledModulesCount());
+        } else if (LSPNotificationManager.safeModeShowAction.equals(action)) {
+            LSPNotificationManager.notifySafeModeNotification();
+        } else if (LSPNotificationManager.safeModeRebootAction.equals(action)) {
+            try {
+                PowerService.reboot(false, null, false);
+            } catch (RemoteException e) {
+                Log.e(TAG, "failed to reboot", e);
+            }
+        }
     }
 
     private void dispatchModuleScope(Intent intent) {
@@ -427,6 +452,17 @@ public class LSPosedService extends ILSPosedService.Stub {
         Log.d(TAG, "registered module scope receiver");
     }
 
+    private void registerSafeModeReceiver() {
+        var intentFilter = new IntentFilter();
+        intentFilter.addAction(LSPNotificationManager.safeModeClearAction);
+        intentFilter.addAction(LSPNotificationManager.safeModeClearConfirmAction);
+        intentFilter.addAction(LSPNotificationManager.safeModeShowAction);
+        intentFilter.addAction(LSPNotificationManager.safeModeRebootAction);
+
+        registerReceiver(List.of(intentFilter), 0, this::dispatchSafeMode);
+        Log.d(TAG, "registered safe mode receiver");
+    }
+
     private void registerUidObserver() {
         try {
             var which = HiddenApiBridge.ActivityManager_UID_OBSERVER_ACTIVE()
@@ -475,6 +511,7 @@ public class LSPosedService extends ILSPosedService.Stub {
         registerUserChangeReceiver();
         registerOpenManagerReceiver();
         registerModuleScopeReceiver();
+        registerSafeModeReceiver();
         registerUidObserver();
         for (int uid : runningUids) {
             LSPModuleService.uidStarts(uid);

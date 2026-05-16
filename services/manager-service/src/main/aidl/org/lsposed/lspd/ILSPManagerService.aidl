@@ -92,6 +92,10 @@ interface ILSPManagerService {
 
     void removeBlockedScopeRequest(String packageName, int userId) = 49;
 
+    boolean isSafeMode() = 50;
+
+    int disableAllModules() = 51;
+
     oneway void registerManagerDispatch(ILSPManagerDispatchService dispatch) = 52;
 
     oneway void unregisterManagerDispatch(ILSPManagerDispatchService dispatch) = 53;

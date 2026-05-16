@@ -92,6 +92,24 @@ public class ConfigManager {
         }
     }
 
+    public static boolean isSafeMode() {
+        try {
+            return LSPManagerServiceHolder.getService().isSafeMode();
+        } catch (RemoteException e) {
+            Log.e(App.TAG, Log.getStackTraceString(e));
+            return false;
+        }
+    }
+
+    public static int disableAllModules() {
+        try {
+            return LSPManagerServiceHolder.getService().disableAllModules();
+        } catch (RemoteException e) {
+            Log.e(App.TAG, Log.getStackTraceString(e));
+            return 0;
+        }
+    }
+
     public static List<ModuleInfo> getInstalledModules(int userId) {
         try {
             return LSPManagerServiceHolder.getService().getInstalledModules(userId).getList();

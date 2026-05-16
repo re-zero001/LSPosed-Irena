@@ -50,6 +50,9 @@
     <string name="system_inject_fail"><![CDATA[这是极罕见的情况，可能是由 <b>Magisk</b> 或低质 Magisk 模块导致。<br/>请尝试禁用除 Zygisk 和 LSPosed 外的其他 Magisk 模块，或向开发者提供完整日志。]]></string>
     <string name="system_prop_incorrect_summary">系统属性异常</string>
     <string name="system_prop_incorrect"><![CDATA[一些必须的系统属性被删除或被修改。<br/>模块可能会随机失效。]]></string>
+    <string name="safe_mode">安全模式</string>
+    <string name="safe_mode_summary">LSPosed 正处于安全模式</string>
+    <string name="safe_mode_manager_summary">本次启动不会加载模块。请从通知中禁用全部模块，然后重启以退出安全模式。</string>
     <string name="need_update">需要更新</string>
     <string name="please_update_summary">请安装新版 LSPosed</string>
     <string name="developer_warning_title">给模块开发者的提示</string>

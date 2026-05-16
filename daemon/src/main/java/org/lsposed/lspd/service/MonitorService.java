@@ -90,7 +90,8 @@ final class MonitorService implements Runnable {
                 var appId = readInt(inputStream);
                 var userId = readInt(inputStream);
                 var uid = userId * PER_USER_RANGE + appId;
-                var shouldSkip = ConfigManager.getInstance().shouldSkipProcess(new ConfigManager.ProcessScope(processName, uid));
+                var shouldSkip = SafeModeController.shouldSkipProcess(processName, uid)
+                        || ConfigManager.getInstance().shouldSkipProcess(new ConfigManager.ProcessScope(processName, uid));
                 outputStream.write(shouldSkip ? 0 : 1);
             }
             default -> throw new IOException("unknown monitor request " + command);

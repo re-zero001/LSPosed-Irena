@@ -17,4 +17,17 @@
     <string name="scope_approve">Approve</string>
     <string name="scope_deny">Deny</string>
     <string name="nerver_ask_again">Never Ask</string>
+    <string name="safe_mode_channel_name">LSPosed safe mode</string>
+    <string name="safe_mode_notification_title">LSPosed safe mode</string>
+    <string name="safe_mode_notification_content">System server crashed too many times. LSPosed has stopped loading modules for this boot.</string>
+    <string name="safe_mode_disable_all_modules">Disable all modules</string>
+    <string name="safe_mode_open_manager">Open manager</string>
+    <string name="safe_mode_reboot">Reboot</string>
+    <string name="safe_mode_clear_confirm_title">Disable all modules?</string>
+    <string name="safe_mode_clear_confirm_content">This will disable %d enabled modules. Reboot after disabling them to leave safe mode.</string>
+    <string name="safe_mode_cleared_title">Modules disabled</string>
+    <string name="safe_mode_cleared_content">%d modules were disabled. Reboot to leave safe mode.</string>
+    <string name="safe_mode_yes">Yes</string>
+    <string name="safe_mode_no">No</string>
+    <string name="safe_mode_keep_waiting">Later</string>
 </resources>

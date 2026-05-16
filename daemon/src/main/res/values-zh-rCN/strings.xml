@@ -18,4 +18,17 @@
     <string name="scope_approve">允许</string>
     <string name="scope_deny">拒绝</string>
     <string name="nerver_ask_again">不再询问</string>
+    <string name="safe_mode_channel_name">LSPosed 安全模式</string>
+    <string name="safe_mode_notification_title">LSPosed 安全模式</string>
+    <string name="safe_mode_notification_content">系统服务崩溃次数过多。LSPosed 已停止在本次启动中加载模块。</string>
+    <string name="safe_mode_disable_all_modules">禁用全部模块</string>
+    <string name="safe_mode_open_manager">打开管理器</string>
+    <string name="safe_mode_reboot">重启</string>
+    <string name="safe_mode_clear_confirm_title">禁用全部模块？</string>
+    <string name="safe_mode_clear_confirm_content">这将禁用 %d 个已启用模块。禁用后请重启以退出安全模式。</string>
+    <string name="safe_mode_cleared_title">模块已禁用</string>
+    <string name="safe_mode_cleared_content">已禁用 %d 个模块。请重启以退出安全模式。</string>
+    <string name="safe_mode_yes">是</string>
+    <string name="safe_mode_no">否</string>
+    <string name="safe_mode_keep_waiting">稍后</string>
 </resources>
