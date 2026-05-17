@@ -399,6 +399,14 @@ public class PackageService {
     }
 
     public static boolean performDexOptMode(String packageName) throws RemoteException {
+        if ("system".equals(packageName)) {
+            if (Build.VERSION.SDK_INT < 31) {
+                return false;
+            }
+            try {
+                return Runtime.getRuntime().exec(new String[]{"/apex/com.android.art/bin/odrefresh", "--force-compile"}).waitFor() == 80;
+            } catch (Exception e) {
+                Log.e(TAG, "execute odrefresh failed", e);
         IPackageManager pm = getPackageManager();
         if (pm == null) return false;
         return pm.performDexOptMode(packageName,

@@ -62,9 +62,10 @@ public class CompileDialogFragment extends AppCompatDialogFragment {
 
         FragmentCompileDialogBinding binding = FragmentCompileDialogBinding.inflate(LayoutInflater.from(requireActivity()), null, false);
         final PackageManager pm = requireContext().getPackageManager();
+        boolean system = "system".equals(appInfo.packageName);
         var builder = new BlurBehindDialogBuilder(requireActivity())
                 .setIcon(appInfo.loadIcon(pm))
-                .setTitle(appInfo.loadLabel(pm))
+                .setTitle(system ? getString(R.string.android_framework) : appInfo.loadLabel(pm))
                 .setView(binding.getRoot());
 
         var alertDialog = builder.create();
@@ -83,7 +84,9 @@ public class CompileDialogFragment extends AppCompatDialogFragment {
         @Override
         protected Throwable doInBackground(String... commands) {
             try {
-                LSPManagerServiceHolder.getService().clearApplicationProfileData(commands[0]);
+                if (!"system".equals(commands[0])) {
+                    LSPManagerServiceHolder.getService().clearApplicationProfileData(commands[0]);
+                }
                 if (LSPManagerServiceHolder.getService().performDexOptMode(commands[0])) {
                     return null;
                 } else {
