@@ -47,6 +47,12 @@ typedef NativeOnModuleLoaded (*NativeInit)(const NativeAPIEntries *entries);
 namespace lspd {
     bool InstallNativeAPI(const lsplant::HookHandler &handler);
 
+    void *HookAndTrackInlineHook(void *original, void *replace);
+
+    bool UnhookTrackedInlineHook(void *original);
+
+    void InvalidateInlineHooks();
+
     void RegisterNativeLib(const std::string &library_name);
 }
 

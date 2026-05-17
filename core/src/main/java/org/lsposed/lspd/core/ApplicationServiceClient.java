@@ -38,11 +38,8 @@ public class ApplicationServiceClient implements ILSPApplicationService, IBinder
 
     final ILSPApplicationService service;
 
-    final String processName;
-
-    private ApplicationServiceClient(@NonNull ILSPApplicationService service, @NonNull String processName) throws RemoteException {
+    private ApplicationServiceClient(@NonNull ILSPApplicationService service) throws RemoteException {
         this.service = service;
-        this.processName = processName;
         this.service.asBinder().linkToDeath(this, 0);
     }
 
@@ -50,7 +47,7 @@ public class ApplicationServiceClient implements ILSPApplicationService, IBinder
         var binder = service.asBinder();
         if (serviceClient == null && binder != null) {
             try {
-                serviceClient = new ApplicationServiceClient(service, niceName);
+                serviceClient = new ApplicationServiceClient(service);
             } catch (RemoteException e) {
                 Utils.logE("link to death error: ", e);
             }

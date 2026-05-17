@@ -66,6 +66,8 @@ import rikka.recyclerview.RecyclerViewKt;
 import rikka.widget.borderview.BorderRecyclerView;
 
 public class SettingsFragment extends BaseFragment {
+    private static final String SETTING_PREFERENCE_FRAGMENT_TAG = "SettingPreferenceFragment";
+
     FragmentSettingsBinding binding;
 
     @Nullable
@@ -75,8 +77,12 @@ public class SettingsFragment extends BaseFragment {
         binding.appBar.setLiftable(true);
         setupToolbar(binding.toolbar, binding.clickView, R.string.Settings);
         binding.toolbar.setNavigationIcon(null);
-        if (savedInstanceState == null) {
-            getChildFragmentManager().beginTransaction().add(R.id.setting_container, new PreferenceFragment()).commitNow();
+        var childFragmentManager = getChildFragmentManager();
+        var preferenceFragment = childFragmentManager.findFragmentByTag(SETTING_PREFERENCE_FRAGMENT_TAG);
+        if (preferenceFragment == null || !preferenceFragment.isAdded()) {
+            childFragmentManager.beginTransaction()
+                    .add(R.id.setting_container, new PreferenceFragment(), SETTING_PREFERENCE_FRAGMENT_TAG)
+                    .commitNow();
         }
         if (ConfigManager.isBinderAlive()) {
             binding.toolbar.setSubtitle(String.format(LocaleDelegate.getDefaultLocale(), "%s (%d)", ConfigManager.getXposedVersionName(), ConfigManager.getXposedVersionCode()));
@@ -172,6 +178,15 @@ public class SettingsFragment extends BaseFragment {
                     notificationPreference.setChecked(setNotificationPreferenceEnabled(notificationPreference));
                 }
                 notificationPreference.setOnPreferenceChangeListener((p, v) -> ConfigManager.setEnableStatusNotification((boolean) v));
+            }
+
+            Preference invalidateInlineHooks = findPreference("invalidate_inline_hooks");
+            if (invalidateInlineHooks != null) {
+                invalidateInlineHooks.setEnabled(installed);
+                invalidateInlineHooks.setOnPreferenceClickListener(preference -> {
+                    parentFragment.safeNavigate(R.id.action_settings_fragment_to_invalidate_inline_hooks_fragment);
+                    return true;
+                });
             }
 
             Preference backup = findPreference("backup");

@@ -727,4 +727,14 @@ public class LSPManagerService extends ILSPManagerService.Stub {
             return 0;
         }
     }
+
+    @Override
+    public List<String> getInvalidateInlineHooksApps() {
+        return new ArrayList<>(ConfigManager.getInstance().getInvalidateInlineHooksApps());
+    }
+
+    @Override
+    public boolean setInvalidateInlineHooks(String packageName, boolean enabled) {
+        return ConfigManager.getInstance().setInvalidateInlineHooks(packageName, enabled);
+    }
 }

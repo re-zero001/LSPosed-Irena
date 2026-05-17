@@ -103,4 +103,8 @@ interface ILSPManagerService {
     ParcelableListSlice<ModuleInfo> getInstalledModules(int userId) = 54;
 
     ModuleInfo getModuleInfo(String packageName, int userId) = 55;
+
+    List<String> getInvalidateInlineHooksApps() = 60;
+
+    boolean setInvalidateInlineHooks(String packageName, boolean enabled) = 61;
 }

@@ -27,6 +27,7 @@
 #include <map>
 #include <jni.h>
 #include <string_view>
+#include <sys/types.h>
 #include "context.h"
 
 using namespace std::literals::string_view_literals;
@@ -35,6 +36,7 @@ namespace lspd {
     class Service {
         constexpr static jint DEX_TRANSACTION_CODE = 1310096052;
         constexpr static jint OBFUSCATION_MAP_TRANSACTION_CODE = 724533732;
+        constexpr static jint INVALIDATE_INLINE_HOOKS_TRANSACTION_CODE = 42424242;
         constexpr static jint BRIDGE_TRANSACTION_CODE = 1598837584;
         constexpr static auto BRIDGE_SERVICE_DESCRIPTOR = "LSPosed"sv;
         constexpr static auto BRIDGE_SERVICE_NAME = "activity"sv;
@@ -86,6 +88,9 @@ namespace lspd {
         lsplant::ScopedLocalRef<jobject> RequestApplicationBinderFromSystemServer(JNIEnv *env, const lsplant::ScopedLocalRef<jobject> &system_server_binder);
 
         int RequestScopeStatusFromMonitor(std::string_view process_name, int app_id, int user_id);
+
+        bool ShouldInvalidateInlineHooks(JNIEnv *env, const lsplant::ScopedLocalRef<jobject> &binder,
+                                         jstring process_name, uid_t uid);
 
         std::tuple<int, size_t> RequestLSPDex(JNIEnv *env, const lsplant::ScopedLocalRef<jobject> &binder);
 

@@ -27,11 +27,29 @@
 #include "symbol_cache.h"
 #include "utils/hook_helper.hpp"
 #include <sys/mman.h>
+#include <sys/syscall.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <dobby.h>
+#include <algorithm>
+#include <climits>
+#include <cstdio>
+#include <cstdlib>
 #include <list>
 #include <dlfcn.h>
+#include <mutex>
+#include <string>
+#include <vector>
 #include "native_util.h"
 #include "elf_util.h"
+
+#ifndef MREMAP_MAYMOVE
+#define MREMAP_MAYMOVE 1
+#endif
+
+#ifndef MREMAP_FIXED
+#define MREMAP_FIXED 2
+#endif
 
 
 /*
@@ -56,15 +74,202 @@ namespace lspd {
     using lsplant::Hooker;
     std::list<NativeOnModuleLoaded> moduleLoadedCallbacks;
     std::list<std::string> moduleNativeLibs;
+    std::mutex inlineHooksMutex;
+    std::vector<void *> inlineHooks;
+
+    struct LibArtTextMap {
+        uintptr_t start;
+        uintptr_t end;
+        off_t offset;
+        std::string path;
+    };
+
+    std::vector<void *> dirtyLibArtMappings;
+    std::vector<LibArtTextMap> remappedLibArtTextMappings;
+
     std::unique_ptr<void, std::function<void(void *)>> protected_page(
             mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_SHARED, -1, 0),
             [](void *ptr) { munmap(ptr, 4096); });
 
+    bool Contains(std::string_view string, std::string_view part) {
+        return string.find(part) != std::string_view::npos;
+    }
+
+    void *RemapFixed(void *old_address, size_t old_size, size_t new_size, void *new_address) {
+        return reinterpret_cast<void *>(syscall(
+                __NR_mremap,
+                old_address,
+                old_size,
+                new_size,
+                MREMAP_MAYMOVE | MREMAP_FIXED,
+                new_address));
+    }
+
+    bool FindLibArtTextMap(void *address, LibArtTextMap &result) {
+        FILE *maps = fopen("/proc/self/maps", "r");
+        if (!maps) {
+            return false;
+        }
+
+        const auto target = reinterpret_cast<uintptr_t>(address);
+        char *line = nullptr;
+        size_t line_size = 0;
+        bool found = false;
+
+        while (getline(&line, &line_size, maps) != -1) {
+            unsigned long start = 0;
+            unsigned long end = 0;
+            unsigned long offset = 0;
+            char perms[5] = {};
+            char path[PATH_MAX] = {};
+            if (sscanf(line, "%lx-%lx %4s %lx %*s %*s %4095s",
+                       &start, &end, perms, &offset, path) < 5) {
+                continue;
+            }
+
+            if (target < start || target >= end) {
+                continue;
+            }
+
+            std::string_view path_view{path};
+            if (perms[0] == 'r' && perms[2] == 'x' && Contains(path_view, "libart.so")) {
+                result = {
+                        .start = static_cast<uintptr_t>(start),
+                        .end = static_cast<uintptr_t>(end),
+                        .offset = static_cast<off_t>(offset),
+                        .path = std::string(path_view),
+                };
+                found = true;
+                break;
+            }
+        }
+
+        free(line);
+        fclose(maps);
+        return found;
+    }
+
+    void RemapCleanLibArtText(const LibArtTextMap &mapping) {
+        const auto size = mapping.end - mapping.start;
+        if (size == 0) {
+            return;
+        }
+        if (std::any_of(remappedLibArtTextMappings.begin(), remappedLibArtTextMappings.end(),
+                        [&](const auto &item) {
+                            return item.start == mapping.start && item.end == mapping.end;
+                        })) {
+            return;
+        }
+
+        int fd = open(mapping.path.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+            LOGW("failed to open {} for libart text remap", mapping.path);
+            return;
+        }
+
+        void *backup = mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (backup == MAP_FAILED) {
+            LOGW("failed to reserve libart text backup");
+            close(fd);
+            return;
+        }
+
+        void *start = reinterpret_cast<void *>(mapping.start);
+        if (RemapFixed(start, size, size, backup) == MAP_FAILED) {
+            LOGW("failed to move dirty libart text mapping");
+            munmap(backup, size);
+            close(fd);
+            return;
+        }
+
+        void *clean = mmap(start, size, PROT_READ | PROT_EXEC,
+                           MAP_PRIVATE | MAP_FIXED, fd, mapping.offset);
+        close(fd);
+        if (clean == MAP_FAILED) {
+            LOGW("failed to remap clean libart text mapping");
+            RemapFixed(backup, size, size, start);
+            return;
+        }
+
+        mprotect(backup, size, PROT_NONE);
+        dirtyLibArtMappings.push_back(backup);
+        remappedLibArtTextMappings.push_back(mapping);
+        LOGD("remapped clean libart text mapping {} [{:#x}, {:#x})",
+             mapping.path, mapping.start, mapping.end);
+    }
+
+    void RemapCleanLibArtTextMappings(const std::vector<void *> &hooks) {
+        std::vector<LibArtTextMap> mappings;
+        for (auto *hook: hooks) {
+            LibArtTextMap mapping{};
+            if (!FindLibArtTextMap(hook, mapping)) {
+                continue;
+            }
+            if (std::none_of(mappings.begin(), mappings.end(), [&](const auto &item) {
+                return item.start == mapping.start && item.end == mapping.end;
+            })) {
+                mappings.push_back(mapping);
+            }
+        }
+
+        for (const auto &mapping: mappings) {
+            RemapCleanLibArtText(mapping);
+        }
+    }
+
+    int HookFunctionLocked(void *original, void *replace, void **backup) {
+        std::lock_guard lock(inlineHooksMutex);
+        return HookFunction(original, replace, backup);
+    }
+
+    int UnhookFunctionLocked(void *original) {
+        std::lock_guard lock(inlineHooksMutex);
+        return UnhookFunction(original);
+    }
+
+    void *HookAndTrackInlineHook(void *original, void *replace) {
+        void *backup = nullptr;
+        std::lock_guard lock(inlineHooksMutex);
+        if (HookFunction(original, replace, &backup) != RS_SUCCESS) {
+            return nullptr;
+        }
+        inlineHooks.push_back(original);
+        return backup;
+    }
+
+    void *HookFunctionWithoutRecording(void *original, void *replace) {
+        void *backup = nullptr;
+        std::lock_guard lock(inlineHooksMutex);
+        return HookFunction(original, replace, &backup) == RS_SUCCESS ? backup : nullptr;
+    }
+
+    bool UnhookTrackedInlineHook(void *original) {
+        std::lock_guard lock(inlineHooksMutex);
+        if (UnhookFunction(original) != RT_SUCCESS) {
+            return false;
+        }
+        inlineHooks.erase(std::remove(inlineHooks.begin(), inlineHooks.end(), original), inlineHooks.end());
+        return true;
+    }
+
+    void InvalidateInlineHooks() {
+        std::vector<void *> hooks;
+        {
+            std::lock_guard lock(inlineHooksMutex);
+            hooks = inlineHooks;
+            for (auto it = inlineHooks.rbegin(); it != inlineHooks.rend(); ++it) {
+                UnhookFunction(*it);
+            }
+            inlineHooks.clear();
+        }
+        RemapCleanLibArtTextMappings(hooks);
+    }
+
     const auto[entries] = []() {
         auto *entries = new(protected_page.get()) NativeAPIEntries{
                 .version = 2,
-                .hookFunc = &HookFunction,
-                .unhookFunc = &UnhookFunction,
+                .hookFunc = &HookFunctionLocked,
+                .unhookFunc = &UnhookFunctionLocked,
         };
 
         mprotect(protected_page.get(), 4096, PROT_READ);
@@ -75,12 +280,17 @@ namespace lspd {
         static bool initialized = []() {
             return InstallNativeAPI(lsplant::InitInfo{
                 .inline_hooker = [](auto t, auto r) {
-                    void* bk = nullptr;
-                    return HookFunction(t, r, &bk) == RS_SUCCESS ? bk : nullptr;
+                    return HookFunctionWithoutRecording(t, r);
+                },
+                .inline_unhooker = [](auto t) {
+                    return UnhookFunctionLocked(t) == RT_SUCCESS;
                 },
                 .art_symbol_resolver = [](auto symbol) {
-                    return SandHook::ElfImg("/linker").getSymbAddress(symbol);},.art_symbol_prefix_resolver = [](auto symbol) {
-                    return SandHook::ElfImg("/linker").getSymbPrefixFirstAddress(symbol);},
+                    return SandHook::ElfImg("/linker").getSymbAddress(symbol);
+                },
+                .art_symbol_prefix_resolver = [](auto symbol) {
+                    return SandHook::ElfImg("/linker").getSymbPrefixFirstAddress(symbol);
+                },
             });
         }();
         if (!initialized) [[unlikely]] return;

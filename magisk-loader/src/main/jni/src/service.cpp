@@ -421,6 +421,21 @@ namespace lspd {
         return response == 1 ? 1 : 0;
     }
 
+    bool Service::ShouldInvalidateInlineHooks(JNIEnv *env, const ScopedLocalRef<jobject> &binder,
+                                              jstring process_name, uid_t uid) {
+        if (!initialized_) [[unlikely]] {
+            LOGE("Service not initialized");
+            return false;
+        }
+        Wrapper wrapper{env, this};
+        JNI_CallVoidMethod(env, wrapper.data, write_string_method_, process_name);
+        JNI_CallVoidMethod(env, wrapper.data, write_int_method_, static_cast<jint>(uid));
+        if (!wrapper.transact(binder, INVALIDATE_INLINE_HOOKS_TRANSACTION_CODE)) {
+            return false;
+        }
+        return JNI_CallIntMethod(env, wrapper.reply, read_int_method_) != 0;
+    }
+
     ScopedLocalRef<jobject> Service::RequestSystemServerBinder(JNIEnv *env) {
         if (!initialized_) [[unlikely]] {
             LOGE("Service not initialized");

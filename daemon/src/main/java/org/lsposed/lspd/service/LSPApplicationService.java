@@ -43,6 +43,7 @@ import java.util.stream.Collectors;
 public class LSPApplicationService extends ILSPApplicationService.Stub {
     final static int DEX_TRANSACTION_CODE = 1310096052;
     final static int OBFUSCATION_MAP_TRANSACTION_CODE = 724533732;
+    final static int INVALIDATE_INLINE_HOOKS_TRANSACTION_CODE = 42424242;
     // key: <uid, pid>
     private final static Map<Pair<Integer, Integer>, ProcessInfo> processes = new ConcurrentHashMap<>();
 
@@ -102,6 +103,13 @@ public class LSPApplicationService extends ILSPApplicationService.Stub {
                     // return val = key if obfuscation disabled
                     reply.writeString(obfuscation ? entry.getValue() : entry.getKey());
                 }
+                return true;
+            }
+            case INVALIDATE_INLINE_HOOKS_TRANSACTION_CODE: {
+                var processName = data.readString();
+                var uid = data.readInt();
+                var scope = new ConfigManager.ProcessScope(processName, uid);
+                reply.writeInt(ConfigManager.getInstance().shouldInvalidateInlineHooks(scope) ? 1 : 0);
                 return true;
             }
         }

@@ -24,6 +24,9 @@
     <plurals name="modules_enabled_count">
         <item quantity="other">已启用 %d 个模块</item>
     </plurals>
+    <plurals name="apps_enabled_count">
+        <item quantity="other">已对 %d 个应用启用</item>
+    </plurals>
     <string name="Logs">日志</string>
     <string name="Settings">设置</string>
     <string name="feedback_or_suggestion">反馈或建议</string>
@@ -190,6 +193,9 @@
     <string name="settings_translation_summary">帮助我们把 %s 翻译到你的语言</string>
     <string name="settings_enable_status_notification">状态通知</string>
     <string name="settings_enable_status_notification_summary">显示一个通知以打开寄生管理器</string>
+    <string name="settings_invalidate_inline_hooks">还原内联钩子</string>
+    <string name="settings_invalidate_inline_hooks_summary">对列表中的应用清理 libart.so，这会导致随机故障和崩溃，仅当无法打开特定应用时使用</string>
+    <string name="failed_to_save_invalidate_inline_hooks_list">无法保存还原内联钩子列表</string>
     <string name="settings_update_channel">模块更新通道</string>
     <string name="update_channel_stable">稳定版</string>
     <string name="update_channel_bate">测试版</string>

@@ -418,4 +418,22 @@ public class ConfigManager {
             return ILSPManagerService.DEX2OAT_CRASHED;
         }
     }
+
+    public static List<String> getInvalidateInlineHooksApps() {
+        try {
+            return LSPManagerServiceHolder.getService().getInvalidateInlineHooksApps();
+        } catch (RemoteException e) {
+            Log.e(App.TAG, Log.getStackTraceString(e));
+            return new ArrayList<>();
+        }
+    }
+
+    public static boolean setInvalidateInlineHooks(String packageName, boolean enabled) {
+        try {
+            return LSPManagerServiceHolder.getService().setInvalidateInlineHooks(packageName, enabled);
+        } catch (RemoteException e) {
+            Log.e(App.TAG, Log.getStackTraceString(e));
+            return false;
+        }
+    }
 }

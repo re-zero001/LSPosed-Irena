@@ -21,6 +21,7 @@
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
 #include "config_impl.h"
 #include "elf_util.h"
@@ -206,11 +207,10 @@ namespace lspd {
         if (binder) {
             lsplant::InitInfo initInfo{
                     .inline_hooker = [](auto t, auto r) {
-                        void* bk = nullptr;
-                        return HookFunction(t, r, &bk) == RS_SUCCESS ? bk : nullptr;
+                        return HookAndTrackInlineHook(t, r);
                     },
                     .inline_unhooker = [](auto t) {
-                        return UnhookFunction(t) == RT_SUCCESS;
+                        return UnhookTrackedInlineHook(t);
                     },
                     .art_symbol_resolver = [](auto symbol){
                         return GetArt()->getSymbAddress(symbol);
@@ -228,9 +228,14 @@ namespace lspd {
             InitHooks(env);
             SetupEntryClass(env);
             LOGD("Done prepare");
+            auto should_invalidate_inline_hooks =
+                    instance->ShouldInvalidateInlineHooks(env, binder, nice_name, getuid());
             FindAndCall(env, "forkCommon",
                         "(ZLjava/lang/String;Ljava/lang/String;Landroid/os/IBinder;)V",
                         JNI_FALSE, nice_name, app_dir, binder);
+            if (should_invalidate_inline_hooks) {
+                InvalidateInlineHooks();
+            }
             LOGD("injected xposed into {}", process_name.get());
             setAllowUnload(false);
             GetArt(true);

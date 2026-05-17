@@ -32,7 +32,19 @@
     <fragment
         android:id="@+id/settings_fragment"
         android:name="org.lsposed.manager.ui.fragment.SettingsFragment"
-        android:label="settings" />
+        android:label="settings">
+        <action
+            android:id="@+id/action_settings_fragment_to_invalidate_inline_hooks_fragment"
+            app:destination="@id/invalidate_inline_hooks_fragment"
+            app:enterAnim="@anim/fragment_enter"
+            app:exitAnim="@anim/fragment_exit"
+            app:popEnterAnim="@anim/fragment_enter_pop"
+            app:popExitAnim="@anim/fragment_exit_pop" />
+    </fragment>
+    <fragment
+        android:id="@+id/invalidate_inline_hooks_fragment"
+        android:name="org.lsposed.manager.ui.fragment.InvalidateInlineHooksFragment"
+        android:label="invalidate_inline_hooks" />
 
     <include app:graph="@navigation/modules_nav" />
     <include app:graph="@navigation/repo_nav" />

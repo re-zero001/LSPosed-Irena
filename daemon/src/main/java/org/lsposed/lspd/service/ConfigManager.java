@@ -97,6 +97,8 @@ public class ConfigManager {
     private boolean enableStatusNotification = true;
     private Path miscPath = null;
 
+    private static final String KEY_INVALIDATE_INLINE_HOOKS = "invalidate_inline_hooks";
+
     private int managerUid = -1;
 
     private final Handler cacheHandler;
@@ -190,6 +192,10 @@ public class ConfigManager {
 
     // packageName, userId, group, key, value
     private final Map<Pair<String, Integer>, Map<String, HashMap<String, Object>>> cachedConfig = new ConcurrentHashMap<>();
+
+    // packageName, key, value
+    private volatile Map<String, HashMap<String, Object>> cachedAppConfig = new ConcurrentHashMap<>();
+    private volatile Set<ProcessScope> cachedInvalidateInlineHookScopes = Collections.emptySet();
 
     private static SQLiteDatabase openDb() {
         var params = new SQLiteDatabase.OpenParams.Builder()
@@ -587,6 +593,65 @@ public class ConfigManager {
         return config;
     }
 
+    @SuppressWarnings("unchecked")
+    private @NonNull
+    Map<String, HashMap<String, Object>> fetchAppConfig() {
+        var config = new ConcurrentHashMap<String, HashMap<String, Object>>();
+        try (Cursor cursor = db.query("app_configs", new String[]{"app_pkg_name", "data"},
+                null, null, null, null, null)) {
+            if (cursor == null) {
+                Log.e(TAG, "db cache failed");
+                return config;
+            }
+            int pkgNameIdx = cursor.getColumnIndex("app_pkg_name");
+            int dataIdx = cursor.getColumnIndex("data");
+            while (cursor.moveToNext()) {
+                var object = SerializationUtils.deserialize(cursor.getBlob(dataIdx));
+                if (object instanceof HashMap<?, ?>) {
+                    config.put(cursor.getString(pkgNameIdx), (HashMap<String, Object>) object);
+                }
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "fetch app config", e);
+        }
+        return config;
+    }
+
+    private synchronized void cacheInvalidateInlineHookScopes(Map<Pair<String, Integer>, List<ProcessScope>> cachedProcessScope) {
+        var appConfig = fetchAppConfig();
+        var invalidateInlineHookScopes = ConcurrentHashMap.<ProcessScope>newKeySet();
+        if (PackageService.isAlive() && UserService.isAlive()) {
+            for (var entry : appConfig.entrySet()) {
+                if (!Boolean.TRUE.equals(entry.getValue().get(KEY_INVALIDATE_INLINE_HOOKS))) {
+                    continue;
+                }
+                String packageName = entry.getKey();
+                if ("system".equals(packageName)) {
+                    continue;
+                }
+                try {
+                    for (var user : UserService.getUsers()) {
+                        var app = new Application();
+                        app.packageName = packageName;
+                        app.userId = user.id;
+                        List<ProcessScope> processesScope = cachedProcessScope.computeIfAbsent(new Pair<>(app.packageName, app.userId), (k) -> {
+                            try {
+                                return getAssociatedProcesses(app);
+                            } catch (RemoteException e) {
+                                return Collections.emptyList();
+                            }
+                        });
+                        invalidateInlineHookScopes.addAll(processesScope);
+                    }
+                } catch (Throwable e) {
+                    Log.w(TAG, "cache invalidate inline hooks for " + packageName, e);
+                }
+            }
+        }
+        cachedAppConfig = appConfig;
+        cachedInvalidateInlineHookScopes = invalidateInlineHookScopes;
+    }
+
     public void updateModulePrefs(String moduleName, int userId, String group, String key, Object value) {
         Map<String, Object> values = new HashMap<>();
         values.put(key, value);
@@ -659,6 +724,8 @@ public class ConfigManager {
         cachedModule.clear();
         cachedScope.clear();
         cachedModuleScopePackages.clear();
+        cachedAppConfig = new ConcurrentHashMap<>();
+        cachedInvalidateInlineHookScopes = Collections.emptySet();
     }
 
     private synchronized void cacheModules() {
@@ -773,6 +840,8 @@ public class ConfigManager {
         cachedScope.clear();
         cachedModuleScopePackages.clear();
         cachedModuleScopePackages.addAll(cachedModule.keySet());
+        final var cachedProcessScope = new HashMap<Pair<String, Integer>, List<ProcessScope>>();
+        cacheInvalidateInlineHookScopes(cachedProcessScope);
         try (Cursor cursor = db.query("scope INNER JOIN modules_state USING (module_pkg_name, user_id)", new String[]{"app_pkg_name", "scope.module_pkg_name AS module_pkg_name", "scope.user_id AS user_id"},
                 "modules_state.enabled = 1", null, null, null, null)) {
             int appPkgNameIdx = cursor.getColumnIndex("app_pkg_name");
@@ -782,7 +851,6 @@ public class ConfigManager {
             final var obsoletePackages = new HashSet<Application>();
             final var obsoleteModules = new HashSet<Application>();
             final var moduleAvailability = new HashMap<Pair<String, Integer>, Boolean>();
-            final var cachedProcessScope = new HashMap<Pair<String, Integer>, List<ProcessScope>>();
 
             final var denylist = new HashSet<>(getDenyListPackages());
             while (cursor.moveToNext()) {
@@ -881,6 +949,56 @@ public class ConfigManager {
     // This is called when a new process created, use the cached result
     public boolean shouldSkipProcess(ProcessScope scope) {
         return !cachedScope.containsKey(scope) && !isManager(scope.uid);
+    }
+
+    public boolean shouldInvalidateInlineHooks(ProcessScope scope) {
+        return !isManager(scope.uid) && cachedInvalidateInlineHookScopes.contains(scope);
+    }
+
+    public List<String> getInvalidateInlineHooksApps() {
+        var appConfig = cachedAppConfig;
+        if (appConfig.isEmpty()) {
+            appConfig = fetchAppConfig();
+            cachedAppConfig = appConfig;
+        }
+        return appConfig.entrySet().stream()
+                .filter(entry -> !"system".equals(entry.getKey()))
+                .filter(entry -> Boolean.TRUE.equals(entry.getValue().get(KEY_INVALIDATE_INLINE_HOOKS)))
+                .map(Map.Entry::getKey)
+                .sorted()
+                .collect(Collectors.toList());
+    }
+
+    public boolean setInvalidateInlineHooks(String packageName, boolean enabled) {
+        if (packageName == null) return false;
+        if ("system".equals(packageName)) return false;
+        HashMap<String, Object> cached = cachedAppConfig.get(packageName);
+        if (cached == null) {
+            var configs = fetchAppConfig();
+            cachedAppConfig = configs;
+            cached = configs.get(packageName);
+        }
+        HashMap<String, Object> appConfig = new HashMap<>(cached == null ? new HashMap<>() : cached);
+        if (enabled) {
+            appConfig.put(KEY_INVALIDATE_INLINE_HOOKS, true);
+        } else {
+            appConfig.remove(KEY_INVALIDATE_INLINE_HOOKS);
+        }
+        boolean changed = executeInTransaction(() -> {
+            if (appConfig.isEmpty()) {
+                db.delete("app_configs", "app_pkg_name=?", new String[]{packageName});
+                return true;
+            }
+            var contents = new ContentValues();
+            contents.put("app_pkg_name", packageName);
+            contents.put("data", SerializationUtils.serialize(appConfig));
+            return db.insertWithOnConflict("app_configs", null, contents, SQLiteDatabase.CONFLICT_REPLACE) >= 0;
+        });
+        if (changed) {
+            cacheInvalidateInlineHookScopes(new HashMap<>());
+            LSPManagerService.dispatchConfigChanged();
+        }
+        return changed;
     }
 
     public boolean isUidHooked(int uid) {

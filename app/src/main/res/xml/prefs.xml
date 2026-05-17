@@ -109,6 +109,12 @@
             android:shouldDisableView="false"
             android:summary="@string/settings_enable_status_notification_summary"
             android:title="@string/settings_enable_status_notification" />
+
+        <Preference
+            android:icon="@drawable/ic_outline_assignment_24"
+            android:key="invalidate_inline_hooks"
+            android:summary="@string/settings_invalidate_inline_hooks_summary"
+            android:title="@string/settings_invalidate_inline_hooks" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/settings_group_repo">

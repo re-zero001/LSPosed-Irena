@@ -25,6 +25,10 @@
         <item quantity="one">%d module enabled</item>
         <item quantity="other">%d modules enabled</item>
     </plurals>
+    <plurals name="apps_enabled_count">
+        <item quantity="one">%d app enabled</item>
+        <item quantity="other">%d apps enabled</item>
+    </plurals>
     <string name="Logs">Logs</string>
     <string name="Settings">Settings</string>
     <string name="feedback_or_suggestion">Feedback or suggestion</string>
@@ -197,6 +201,9 @@
     <string name="settings_translation_summary">Help us translate %s into your language</string>
     <string name="settings_enable_status_notification">Status Notification</string>
     <string name="settings_enable_status_notification_summary">Show a notification that can open parasitic manager</string>
+    <string name="settings_invalidate_inline_hooks">Invalidate inline hooks</string>
+    <string name="settings_invalidate_inline_hooks_summary">Cleanup libart.so for listed apps. This will cause random malfunctions and crashes. Use only when unable to open specific apps.</string>
+    <string name="failed_to_save_invalidate_inline_hooks_list">Failed to save Invalidate inline hooks list</string>
     <string name="settings_update_channel">Update channel</string>
     <string name="update_channel_stable">Stable</string>
     <string name="update_channel_bate">Beta</string>
