@@ -256,6 +256,15 @@ public class PackageService {
         return new Pair<>(fetchProcesses(pkgInfo), pkgInfo.applicationInfo.uid);
     }
 
+    public static Set<String> getPackageProcesses(String packageName, int userId) throws RemoteException {
+        PackageInfo pkgInfo = getPackageInfoWithComponents(packageName, MATCH_ALL_FLAGS, userId);
+        Set<String> processes = fetchProcesses(pkgInfo);
+        if (pkgInfo != null && pkgInfo.applicationInfo != null && pkgInfo.applicationInfo.processName != null) {
+            processes.add(pkgInfo.applicationInfo.processName);
+        }
+        return processes;
+    }
+
     public static boolean isPackageAvailable(String packageName, int userId, boolean ignoreHidden) throws RemoteException {
         IPackageManager pm = getPackageManager();
         if (pm == null) return false;
@@ -407,6 +416,9 @@ public class PackageService {
                 return Runtime.getRuntime().exec(new String[]{"/apex/com.android.art/bin/odrefresh", "--force-compile"}).waitFor() == 80;
             } catch (Exception e) {
                 Log.e(TAG, "execute odrefresh failed", e);
+                return false;
+            }
+        }
         IPackageManager pm = getPackageManager();
         if (pm == null) return false;
         return pm.performDexOptMode(packageName,

@@ -22,6 +22,7 @@ package org.lsposed.lspd.service;
 import static org.lsposed.lspd.service.ServiceManager.TAG;
 
 import android.os.IBinder;
+import android.os.Build;
 import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
 import android.os.Process;
@@ -105,6 +106,14 @@ public class LSPApplicationService extends ILSPApplicationService.Stub {
             }
         }
         return super.onTransact(code, data, reply, flags);
+    }
+
+    @Override
+    public void recordLoadedDex(String apkPath) throws RemoteException {
+        var processInfo = ensureRegistered();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Dex2OatService.onApplicationDexLoaded(apkPath, processInfo.processName, processInfo.uid);
+        }
     }
 
     public boolean registerHeartBeat(int uid, int pid, String processName, IBinder heartBeat) {

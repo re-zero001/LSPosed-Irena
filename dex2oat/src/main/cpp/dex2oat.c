@@ -21,130 +21,389 @@
 // Created by Nullptr on 2022/4/1.
 //
 
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stddef.h>
 #include <stdio.h>
-#include <string.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
-#include "logging.h"
+extern char **environ;
 
-#if defined(__LP64__)
-# define LP_SELECT(lp32, lp64) lp64
-#else
-# define LP_SELECT(lp32, lp64) lp32
-#endif
+static const char kDex2OatSockContext[] = "u:r:dex2oat:s0";
 
-#define ID_VEC(is64, is_debug) (((is64) << 1) | (is_debug))
+enum {
+    kSocketNameMaxLen = 40,
+};
 
-const char kSockName[] = "5291374ceda0aef7c5d86cd2a4f6a3ac\0";
-
-static ssize_t xrecvmsg(int sockfd, struct msghdr *msg, int flags) {
-    int rec = recvmsg(sockfd, msg, flags);
-    if (rec < 0) {
-        PLOGE("recvmsg");
+static void append_reverse_hex(uint64_t value, char *out, size_t *len) {
+    static const char kHex[] = "0123456789abcdef";
+    while (value != 0 && *len < kSocketNameMaxLen) {
+        out[(*len)++] = kHex[value & 0xfu];
+        value >>= 4;
     }
-    return rec;
 }
 
-static void *recv_fds(int sockfd, char *cmsgbuf, size_t bufsz, int cnt) {
+static int build_socket_name(const char *path, char out[kSocketNameMaxLen + 1], size_t *out_len) {
+    struct stat st;
+    if (stat(path, &st) != 0) return -1;
+
+    size_t len = 0;
+    append_reverse_hex((uint64_t) st.st_ino, out, &len);
+    append_reverse_hex((uint64_t) st.st_dev, out, &len);
+    append_reverse_hex((uint64_t) st.st_mtim.tv_nsec, out, &len);
+    append_reverse_hex((uint64_t) st.st_mtim.tv_sec, out, &len);
+    append_reverse_hex((uint64_t) st.st_size, out, &len);
+    if (len == 0) return -1;
+    out[len] = '\0';
+    *out_len = len;
+    return 0;
+}
+
+struct FdRecord {
+    int original_fd;
+    int temp_fd;
+};
+
+static int write_all(int fd, const void *buf, size_t len) {
+    const char *p = (const char *) buf;
+    while (len != 0) {
+        ssize_t n = write(fd, p, len);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (n == 0) return -1;
+        p += n;
+        len -= (size_t) n;
+    }
+    return 0;
+}
+
+static int read_all(int fd, void *buf, size_t len) {
+    char *p = (char *) buf;
+    while (len != 0) {
+        ssize_t n = read(fd, p, len);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (n == 0) return -1;
+        p += n;
+        len -= (size_t) n;
+    }
+    return 0;
+}
+
+static int write_i32(int fd, int32_t value) {
+    return write_all(fd, &value, sizeof(value));
+}
+
+static int read_i32(int fd, int32_t *value) {
+    return read_all(fd, value, sizeof(*value));
+}
+
+static int write_string(int fd, const char *s) {
+    int32_t len = s != NULL ? (int32_t) strlen(s) : -1;
+    if (write_i32(fd, len) < 0) return -1;
+    if (len <= 0) return 0;
+    return write_all(fd, s, (size_t) len);
+}
+
+static int write_file_string(const char *path, const char *value) {
+    int fd = open(path, O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    int rc = write_all(fd, value, strlen(value));
+    close(fd);
+    return rc;
+}
+
+static int current_context_is(const char *context) {
+    char current[128];
+    int fd = open("/proc/thread-self/attr/current", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+
+    ssize_t n;
+    do {
+        n = read(fd, current, sizeof(current) - 1);
+    } while (n < 0 && errno == EINTR);
+    close(fd);
+    if (n <= 0) return 0;
+
+    current[n] = '\0';
+    for (ssize_t i = 0; i < n; ++i) {
+        if (current[i] == '\0' || current[i] == '\n' || current[i] == '\r' ||
+            current[i] == ' ' || current[i] == '\t') {
+            current[i] = '\0';
+            break;
+        }
+    }
+    return strcmp(current, context) == 0;
+}
+
+static int clear_file_string(const char *path) {
+    int fd = open(path, O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+
+    char empty = '\0';
+    int rc;
+    do {
+        rc = write(fd, &empty, 0) == 0 ? 0 : -1;
+    } while (rc < 0 && errno == EINTR);
+    close(fd);
+    return rc;
+}
+
+static int set_sockcreate_context(const char *context) {
+    if (write_file_string("/proc/thread-self/attr/sockcreate", context) == 0) {
+        return 0;
+    }
+
+    char path[64];
+    long tid = syscall(__NR_gettid);
+    if (tid <= 0) return -1;
+    snprintf(path, sizeof(path), "/proc/%ld/attr/sockcreate", tid);
+    return write_file_string(path, context);
+}
+
+static void clear_sockcreate_context(void) {
+    if (clear_file_string("/proc/thread-self/attr/sockcreate") == 0) {
+        return;
+    }
+
+    char path[64];
+    long tid = syscall(__NR_gettid);
+    if (tid <= 0) return;
+    snprintf(path, sizeof(path), "/proc/%ld/attr/sockcreate", tid);
+    (void) clear_file_string(path);
+}
+
+static int connect_daemon_socket(void) {
+    int clear_context = 0;
+    if (!current_context_is(kDex2OatSockContext)) {
+        clear_context = set_sockcreate_context(kDex2OatSockContext) == 0;
+    }
+
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        if (clear_context) clear_sockcreate_context();
+        return -1;
+    }
+
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    char socket_name[kSocketNameMaxLen + 1];
+    size_t socket_name_len = 0;
+    if (build_socket_name("/proc/self/exe", socket_name, &socket_name_len) != 0) {
+        close(fd);
+        if (clear_context) clear_sockcreate_context();
+        return -1;
+    }
+    memcpy(addr.sun_path + 1, socket_name, socket_name_len);
+
+    size_t len = offsetof(struct sockaddr_un, sun_path) + 1 + socket_name_len;
+    if (connect(fd, (struct sockaddr *) &addr, (socklen_t) len) < 0) {
+        close(fd);
+        if (clear_context) clear_sockcreate_context();
+        return -1;
+    }
+    if (clear_context) clear_sockcreate_context();
+    return fd;
+}
+
+static int send_one_fd(int sock, int original_fd, int actual_fd) {
+    int32_t original = original_fd;
     struct iovec iov = {
-            .iov_base = &cnt,
-            .iov_len  = sizeof(cnt),
-    };
-    struct msghdr msg = {
-            .msg_iov        = &iov,
-            .msg_iovlen     = 1,
-            .msg_control    = cmsgbuf,
-            .msg_controllen = bufsz
+            .iov_base = &original,
+            .iov_len = sizeof(original),
     };
 
-    xrecvmsg(sockfd, &msg, MSG_WAITALL);
+    char control[CMSG_SPACE(sizeof(int))];
+    memset(control, 0, sizeof(control));
+
+    struct msghdr msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = control;
+    msg.msg_controllen = sizeof(control);
+
     struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg);
+    cmsg->cmsg_level = SOL_SOCKET;
+    cmsg->cmsg_type = SCM_RIGHTS;
+    cmsg->cmsg_len = CMSG_LEN(sizeof(int));
+    memcpy(CMSG_DATA(cmsg), &actual_fd, sizeof(actual_fd));
 
-    if (msg.msg_controllen != bufsz ||
-        cmsg == NULL ||
-        cmsg->cmsg_len != CMSG_LEN(sizeof(int) * cnt) ||
-        cmsg->cmsg_level != SOL_SOCKET ||
-        cmsg->cmsg_type != SCM_RIGHTS) {
-        return NULL;
+    return sendmsg(sock, &msg, 0) < 0 ? -1 : 0;
+}
+
+static int is_decimal_name(const char *name) {
+    if (name == NULL || *name == '\0') return 0;
+    for (const char *p = name; *p; ++p) {
+        if (*p < '0' || *p > '9') return 0;
+    }
+    return 1;
+}
+
+static int scan_open_fds(int exclude_fd, struct FdRecord **out_records, int *out_count) {
+    DIR *dir = opendir("/proc/self/fd");
+    if (dir == NULL) return -1;
+
+    int dir_fd = dirfd(dir);
+    int capacity = 64;
+    int count = 0;
+    int *originals = (int *) calloc((size_t) capacity, sizeof(*originals));
+    if (originals == NULL) {
+        closedir(dir);
+        return -1;
     }
 
-    return CMSG_DATA(cmsg);
-}
+    for (;;) {
+        errno = 0;
+        struct dirent *ent = readdir(dir);
+        if (ent == NULL) break;
+        if (!is_decimal_name(ent->d_name)) continue;
 
-static int recv_fd(int sockfd) {
-    char cmsgbuf[CMSG_SPACE(sizeof(int))];
+        int original = (int) strtol(ent->d_name, NULL, 10);
+        if (original == dir_fd) continue;
+        if (original == exclude_fd) continue;
 
-    void *data = recv_fds(sockfd, cmsgbuf, sizeof(cmsgbuf), 1);
-    if (data == NULL)
+        if (count == capacity) {
+            int next_capacity = capacity * 2;
+            int *next = (int *) realloc(originals, (size_t) next_capacity * sizeof(*originals));
+            if (next == NULL) {
+                free(originals);
+                closedir(dir);
+                return -1;
+            }
+            originals = next;
+            capacity = next_capacity;
+        }
+
+        originals[count++] = original;
+    }
+    closedir(dir);
+
+    if (count == 0) {
+        free(originals);
+        *out_records = NULL;
+        *out_count = 0;
+        return 0;
+    }
+
+    struct FdRecord *records = (struct FdRecord *) calloc((size_t) count, sizeof(*records));
+    if (records == NULL) {
+        free(originals);
         return -1;
+    }
 
-    int result;
-    memcpy(&result, data, sizeof(int));
-    return result;
+    int out = 0;
+    for (int i = 0; i < count; ++i) {
+        int dupfd = fcntl(originals[i], F_DUPFD_CLOEXEC, 0);
+        if (dupfd < 0) {
+            for (int j = 0; j < out; ++j) close(records[j].temp_fd);
+            free(records);
+            free(originals);
+            return -1;
+        }
+        records[out].original_fd = originals[i];
+        records[out].temp_fd = dupfd;
+        ++out;
+    }
+
+    free(originals);
+    *out_records = records;
+    *out_count = out;
+    return 0;
 }
 
-static int read_int(int fd) {
-    int val;
-    if (read(fd, &val, sizeof(val)) != sizeof(val))
+static int send_fd_table(int sock) {
+    struct FdRecord *records = NULL;
+    int count = 0;
+    if (scan_open_fds(sock, &records, &count) < 0) return -1;
+
+    int rc = write_i32(sock, count);
+    for (int i = 0; rc == 0 && i < count; ++i) {
+        rc = send_one_fd(sock, records[i].original_fd, records[i].temp_fd);
+    }
+
+    for (int i = 0; i < count; ++i) close(records[i].temp_fd);
+    free(records);
+    return rc;
+}
+
+static int count_env(char **envp) {
+    int n = 0;
+    if (envp != NULL) {
+        while (envp[n] != NULL) ++n;
+    }
+    return n;
+}
+
+static int send_request(int sock, int argc, char **argv, char **envp) {
+    if (write_i32(sock, (int32_t) getpid()) < 0) return -1;
+
+    int group_count = getgroups(0, NULL);
+    gid_t *groups = NULL;
+    if (group_count > 0) {
+        groups = (gid_t *) calloc((size_t) group_count, sizeof(*groups));
+        if (groups == NULL || getgroups(group_count, groups) < 0) {
+            free(groups);
+            return -1;
+        }
+    } else if (group_count < 0) {
+        group_count = 0;
+    }
+
+    if (write_i32(sock, group_count) < 0) {
+        free(groups);
         return -1;
-    return val;
-}
+    }
+    for (int i = 0; i < group_count; ++i) {
+        if (write_i32(sock, (int32_t) groups[i]) < 0) {
+            free(groups);
+            return -1;
+        }
+    }
+    free(groups);
 
-static void write_int(int fd, int val) {
-    if (fd < 0) return;
-    write(fd, &val, sizeof(val));
+    if (write_i32(sock, argc) < 0) return -1;
+    for (int i = 0; i < argc; ++i) {
+        if (write_string(sock, argv[i]) < 0) return -1;
+    }
+
+    int envc = count_env(envp);
+    if (write_i32(sock, envc) < 0) return -1;
+    for (int i = 0; i < envc; ++i) {
+        if (write_string(sock, envp[i]) < 0) return -1;
+    }
+
+    return send_fd_table(sock);
 }
 
 int main(int argc, char **argv) {
-    LOGD("dex2oat wrapper ppid=%d", getppid());
-    struct sockaddr_un sock = {};
-    sock.sun_family = AF_UNIX;
-    strlcpy(sock.sun_path + 1, kSockName, sizeof(sock.sun_path) - 1);
-    int sock_fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    size_t len = sizeof(sa_family_t) + strlen(sock.sun_path + 1) + 1;
-    if (connect(sock_fd, (struct sockaddr *) &sock, len)) {
-        PLOGE("failed to connect to %s", sock.sun_path + 1);
-        return 1;
-    }
-    write_int(sock_fd, ID_VEC(LP_SELECT(0, 1), strstr(argv[0], "dex2oatd") != NULL));
-    int stock_fd = recv_fd(sock_fd);
-    read_int(sock_fd);
-    close(sock_fd);
+    int sock = connect_daemon_socket();
+    if (sock < 0) _exit(1);
 
-    sock_fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (connect(sock_fd, (struct sockaddr *) &sock, len)) {
-        PLOGE("failed to connect to %s", sock.sun_path + 1);
-        return 1;
-    }
-    write_int(sock_fd, LP_SELECT(4, 5));
-    int preload_fd = recv_fd(sock_fd);
-    read_int(sock_fd);
-    close(sock_fd);
-
-    LOGD("sock path: %s, stock_fd: %d, preload_fd: %d", sock.sun_path + 1, stock_fd, preload_fd);
-
-    const char *new_argv[argc + 1];
-    for (int i = 0; i < argc; i++) new_argv[i] = argv[i];
-    new_argv[argc] = nullptr;
-
-    if (getenv("LD_LIBRARY_PATH") == NULL) {
-        char const *libenv =
-                "LD_LIBRARY_PATH=/apex/com.android.art/lib64:/apex/com.android.art/lib"
-                ":/apex/com.android.os.statsd/lib64:/apex/com.android.os.statsd/lib";
-        putenv((char *)libenv);
+    if (send_request(sock, argc, argv, environ) < 0) {
+        close(sock);
+        _exit(1);
     }
 
-    int path_len = 50;
-    char env_str[path_len];
-    snprintf(env_str, path_len, "LD_PRELOAD=/proc/%d/fd/%d", getpid(), preload_fd);
-    putenv(env_str);
-    LOGD("set env %s", env_str);
+    int32_t exit_code = 1;
+    if (read_i32(sock, &exit_code) < 0) {
+        close(sock);
+        _exit(1);
+    }
 
-    fexecve(stock_fd, (char **) new_argv, environ);
-    PLOGE("fexecve failed");
-    return 2;
+    close(sock);
+    _exit(exit_code);
 }

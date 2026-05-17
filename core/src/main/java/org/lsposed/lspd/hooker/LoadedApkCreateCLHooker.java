@@ -104,6 +104,12 @@ public class LoadedApkCreateCLHooker implements XposedInterface.Hooker {
                 packageName = "system";
             }
 
+            ApplicationInfo appInfo = loadedApk.getApplicationInfo();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    && serviceClient != null && appInfo != null && appInfo.sourceDir != null) {
+                serviceClient.recordLoadedDex(appInfo.sourceDir);
+            }
+
             if (!isFirstPackage && !XposedHelpers.getBooleanField(loadedApk, "mIncludeCode")) {
                 Object mAppDir = XposedHelpers.getObjectField(loadedApk, "mAppDir");
                 Hookers.logD("LoadedApk#<init> mIncludeCode == false: " + mAppDir);

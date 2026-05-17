@@ -127,10 +127,6 @@ public class ServiceManager {
         applicationService = new LSPApplicationService();
         managerService = new LSPManagerService();
         systemServerService = new LSPSystemServerService(systemServerMaxRetry);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            dex2OatService = new Dex2OatService();
-            dex2OatService.start();
-        }
 
         systemServerService.putBinderForSystemServer();
 
@@ -148,6 +144,11 @@ public class ServiceManager {
         waitSystemService(Context.USER_SERVICE);
         waitSystemService(Context.APP_OPS_SERVICE);
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            dex2OatService = new Dex2OatService();
+            dex2OatService.start();
+        }
+
         ConfigFileManager.reloadConfiguration();
 
         monitorService = new MonitorService();
@@ -157,6 +158,9 @@ public class ServiceManager {
             @Override
             public void onSystemServerRestarted() {
                 Log.w(TAG, "system restarted...");
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Dex2OatService.setCompatibilityEnabled(true);
+                }
             }
 
             @Override
@@ -172,6 +176,9 @@ public class ServiceManager {
             @Override
             public void onSystemServerDied() {
                 Log.w(TAG, "system server died");
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Dex2OatService.setCompatibilityEnabled(false);
+                }
                 mainService.onSystemServerDied();
                 systemServerService.putBinderForSystemServer();
                 managerService.onSystemServerDied();

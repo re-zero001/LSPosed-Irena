@@ -540,8 +540,8 @@ public class LSPManagerService extends ILSPManagerService.Stub {
 
     @Override
     public boolean isSepolicyLoaded() {
-        return SELinux.checkSELinuxAccess("u:r:dex2oat:s0", "u:object_r:dex2oat_exec:s0",
-                "file", "execute_no_trans");
+        return SELinux.checkSELinuxAccess("u:r:system_server:s0", "u:r:system_server:s0",
+                "process", "execmem");
     }
 
     @Override

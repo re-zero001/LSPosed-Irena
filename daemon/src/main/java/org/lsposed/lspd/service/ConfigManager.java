@@ -183,6 +183,7 @@ public class ConfigManager {
             ");");
 
     private final Map<ProcessScope, List<Module>> cachedScope = new ConcurrentHashMap<>();
+    private final Set<String> cachedModuleScopePackages = ConcurrentHashMap.newKeySet();
 
     // packageName, Module
     private final Map<String, Module> cachedModule = new ConcurrentHashMap<>();
@@ -657,6 +658,7 @@ public class ConfigManager {
         }
         cachedModule.clear();
         cachedScope.clear();
+        cachedModuleScopePackages.clear();
     }
 
     private synchronized void cacheModules() {
@@ -769,6 +771,8 @@ public class ConfigManager {
             else lastScopeCacheTime = SystemClock.elapsedRealtime();
         }
         cachedScope.clear();
+        cachedModuleScopePackages.clear();
+        cachedModuleScopePackages.addAll(cachedModule.keySet());
         try (Cursor cursor = db.query("scope INNER JOIN modules_state USING (module_pkg_name, user_id)", new String[]{"app_pkg_name", "scope.module_pkg_name AS module_pkg_name", "scope.user_id AS user_id"},
                 "modules_state.enabled = 1", null, null, null, null)) {
             int appPkgNameIdx = cursor.getColumnIndex("app_pkg_name");
@@ -805,7 +809,10 @@ public class ConfigManager {
                 })) continue;
 
                 // system server always loads database
-                if (app.packageName.equals("system")) continue;
+                if (app.packageName.equals("system")) {
+                    cachedModuleScopePackages.add(app.packageName);
+                    continue;
+                }
 
                 try {
                     List<ProcessScope> processesScope = cachedProcessScope.computeIfAbsent(new Pair<>(app.packageName, app.userId), (k) -> {
@@ -821,6 +828,7 @@ public class ConfigManager {
                         obsoletePackages.add(app);
                         continue;
                     }
+                    cachedModuleScopePackages.add(app.packageName);
                     var module = cachedModule.get(modulePackageName);
                     assert module != null;
                     for (ProcessScope processScope : processesScope) {
@@ -1023,6 +1031,12 @@ public class ConfigManager {
             }
             return result;
         }
+    }
+
+    public boolean isPackageInModuleScope(String packageName) {
+        if (packageName == null) return false;
+        cacheModules();
+        return cachedModuleScopePackages.contains(packageName);
     }
 
     public int enabledModulesCount() {

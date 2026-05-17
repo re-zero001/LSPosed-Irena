@@ -25,6 +25,7 @@ import static org.lsposed.lspd.service.ServiceManager.toGlobalNamespace;
 import android.content.res.AssetManager;
 import android.content.res.Resources;
 import android.os.Binder;
+import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.os.Process;
 import android.os.RemoteException;
@@ -297,6 +298,9 @@ public class ConfigFileManager {
             }
             zipAddFile(os, dbPath.toPath(), configDirPath);
             ConfigManager.getInstance().exportScopes(os);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Dex2OatService.dumpDex2OatTables(os);
+            }
         } catch (Throwable e) {
             Log.w(TAG, "get log", e);
             throw new IllegalStateException(e);

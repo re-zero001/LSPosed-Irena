@@ -27,6 +27,7 @@ import static org.lsposed.lspd.service.ServiceManager.toGlobalNamespace;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.RemoteException;
@@ -146,6 +147,9 @@ final class PackageMonitorService {
             if (allUsers) {
                 modules.remove(packageName);
                 packageApks.remove(packageName);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Dex2OatService.prunePackage(packageName);
+                }
                 return new PackageState(packageName, oldModule, oldModule != null);
             }
             try {

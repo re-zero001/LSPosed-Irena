@@ -94,6 +94,15 @@ public class ApplicationServiceClient implements ILSPApplicationService, IBinder
     }
 
     @Override
+    public void recordLoadedDex(String apkPath) {
+        if (apkPath == null) return;
+        try {
+            service.recordLoadedDex(apkPath);
+        } catch (RemoteException | RuntimeException ignored) {
+        }
+    }
+
+    @Override
     public IBinder asBinder() {
         return service.asBinder();
     }
