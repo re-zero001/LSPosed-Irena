@@ -204,6 +204,12 @@
     <string name="settings_invalidate_inline_hooks">Invalidate inline hooks</string>
     <string name="settings_invalidate_inline_hooks_summary">Cleanup libart.so for listed apps. This will cause random malfunctions and crashes. Use only when unable to open specific apps.</string>
     <string name="failed_to_save_invalidate_inline_hooks_list">Failed to save Invalidate inline hooks list</string>
+    <string name="settings_enable_hook_debug">Dump hook debug info</string>
+    <string name="settings_enable_hook_debug_summary">Allow dumping of hook debugging information of hooked processes, which may have a performance impact</string>
+    <string name="settings_dump_hook_debug">Dump hook debug info</string>
+    <string name="settings_dump_hook_debug_summary">Dump hook debug info to /data/adb/lspd/log</string>
+    <string name="settings_dump_hook_debug_saved">Saved to %s</string>
+    <string name="settings_dump_hook_debug_failed">Failed to dump hook debug info</string>
     <string name="settings_update_channel">Update channel</string>
     <string name="update_channel_stable">Stable</string>
     <string name="update_channel_bate">Beta</string>

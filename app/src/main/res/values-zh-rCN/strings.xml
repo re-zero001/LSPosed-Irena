@@ -196,6 +196,12 @@
     <string name="settings_invalidate_inline_hooks">还原内联钩子</string>
     <string name="settings_invalidate_inline_hooks_summary">对列表中的应用清理 libart.so，这会导致随机故障和崩溃，仅当无法打开特定应用时使用</string>
     <string name="failed_to_save_invalidate_inline_hooks_list">无法保存还原内联钩子列表</string>
+    <string name="settings_enable_hook_debug">转储 Hook 调试信息</string>
+    <string name="settings_enable_hook_debug_summary">允许转储被 hook 进程的 hook 调试信息，可能带来性能影响</string>
+    <string name="settings_dump_hook_debug">转储 Hook 调试信息</string>
+    <string name="settings_dump_hook_debug_summary">转储 Hook 调试信息到 /data/adb/lspd/log</string>
+    <string name="settings_dump_hook_debug_saved">已保存到 %s</string>
+    <string name="settings_dump_hook_debug_failed">转储 Hook 调试信息失败</string>
     <string name="settings_update_channel">模块更新通道</string>
     <string name="update_channel_stable">稳定版</string>
     <string name="update_channel_bate">测试版</string>

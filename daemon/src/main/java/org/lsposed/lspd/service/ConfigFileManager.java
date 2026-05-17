@@ -251,6 +251,11 @@ public class ConfigFileManager {
         return logDirPath.resolve(getNewLogFileName("modules")).toFile();
     }
 
+    static File getNewHookDebugLogPath() throws IOException {
+        createLogDirPath();
+        return logDirPath.resolve(getNewLogFileName("dump_hook_debug")).toFile();
+    }
+
     static File getPropsPath() throws IOException {
         createLogDirPath();
         return logDirPath.resolve("props.txt").toFile();

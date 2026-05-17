@@ -107,4 +107,10 @@ interface ILSPManagerService {
     List<String> getInvalidateInlineHooksApps() = 60;
 
     boolean setInvalidateInlineHooks(String packageName, boolean enabled) = 61;
+
+    boolean getHookDebug() = 62;
+
+    void setHookDebug(boolean enable) = 63;
+
+    String dumpHookDebug() = 64;
 }

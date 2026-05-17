@@ -22,13 +22,17 @@
 #include "lsplant.hpp"
 #include <parallel_hashmap/phmap.h>
 #include <array>
+#include <atomic>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <cstdio>
 #include <limits>
 #include <memory>
 #include <shared_mutex>
 #include <mutex>
 #include <set>
+#include <string>
 #include <vector>
 #include <unistd.h>
 
@@ -41,6 +45,7 @@ constexpr CallbackHandle kInvalidCallbackHandle = -1;
 
 struct HookItem {
     std::multimap<jint, CallbackHandle, std::greater<>> callbacks;
+    std::atomic<void *> debug_record {nullptr};
 private:
     std::atomic<jobject> backup {nullptr};
     static_assert(decltype(backup)::is_always_lock_free);
@@ -119,6 +124,19 @@ template <class K, class V, class Hash = phmap::priv::hash_default_hash<K>,
 using SharedHashMap = phmap::parallel_flat_hash_map<K, V, Hash, Eq, Alloc, N, std::shared_mutex>;
 
 SharedHashMap<jmethodID, std::unique_ptr<HookItem>> hooked_methods;
+
+struct HookDebugRecord {
+    HookDebugRecord *next;
+    uintptr_t hooked;
+    uintptr_t backup;
+    [[maybe_unused]] uintptr_t expected_entry_point;
+    [[maybe_unused]] uint32_t expected_access_flags;
+    uint32_t name_size;
+};
+
+std::mutex hook_debug_mutex;
+HookDebugRecord *hook_debug_head = nullptr;
+std::atomic_bool hook_debug_enabled{false};
 
 struct InvokeCache {
     jclass object_class;
@@ -669,6 +687,80 @@ jobject NewInstance(JNIEnv *env, InvokeCache &cache, jobject constructor, jobjec
     }
     return env->CallObjectMethod(constructor, cache.constructor_new_instance, args);
 }
+
+std::string GetExecutableName(JNIEnv *env, jobject executable) {
+    ScopedLocalRef<jclass> object_class(env, env->FindClass("java/lang/Object"));
+    if (object_class.get() == nullptr) {
+        env->ExceptionClear();
+        return "<unknown>";
+    }
+    auto to_string = env->GetMethodID(object_class.get(), "toString", "()Ljava/lang/String;");
+    if (to_string == nullptr) {
+        env->ExceptionClear();
+        return "<unknown>";
+    }
+    ScopedLocalRef<jstring> name(env, (jstring) env->CallObjectMethod(executable, to_string));
+    if (env->ExceptionCheck() || name.get() == nullptr) {
+        env->ExceptionClear();
+        return "<unknown>";
+    }
+    auto chars = env->GetStringUTFChars(name.get(), nullptr);
+    if (chars == nullptr) {
+        env->ExceptionClear();
+        return "<unknown>";
+    }
+    std::string result(chars);
+    env->ReleaseStringUTFChars(name.get(), chars);
+    return result;
+}
+
+void MaybeAddHookDebugRecord(JNIEnv *env, HookItem *hook_item, jobject hook_method, jmethodID target,
+                             jobject backup) {
+    if (!hook_debug_enabled.load(std::memory_order_acquire) ||
+            hook_item->debug_record.load(std::memory_order_acquire) != nullptr) {
+        return;
+    }
+
+    auto name = GetExecutableName(env, hook_method);
+    auto size = sizeof(HookDebugRecord) + name.size();
+    auto record = static_cast<HookDebugRecord *>(calloc(1, size));
+    if (record == nullptr) return;
+
+    auto target_method = lsplant::GetArtMethod(env, hook_method);
+    if (target_method == 0) {
+        target_method = reinterpret_cast<uintptr_t>(target);
+    }
+    auto entry_point_offset = lsplant::GetEntryPointOffset();
+    auto access_flags_offset = lsplant::GetAccessFlagsOffset();
+    uintptr_t backup_method = 0;
+    if (backup != nullptr) {
+        backup_method = lsplant::GetArtMethod(env, backup);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            backup_method = 0;
+        }
+    }
+
+    record->hooked = target_method;
+    record->backup = backup_method;
+    if (target_method != 0 && entry_point_offset != 0) {
+        record->expected_entry_point = *reinterpret_cast<uintptr_t *>(target_method + entry_point_offset);
+    }
+    if (target_method != 0 && access_flags_offset != 0) {
+        record->expected_access_flags = *reinterpret_cast<uint32_t *>(target_method + access_flags_offset);
+    }
+    record->name_size = static_cast<uint32_t>(name.size());
+    memcpy(reinterpret_cast<uint8_t *>(record) + sizeof(HookDebugRecord), name.data(), name.size());
+
+    std::lock_guard lock(hook_debug_mutex);
+    if (hook_item->debug_record.load(std::memory_order_relaxed) != nullptr) {
+        free(record);
+        return;
+    }
+    record->next = hook_debug_head;
+    hook_debug_head = record;
+    hook_item->debug_record.store(record, std::memory_order_release);
+}
 }
 
 namespace lspd {
@@ -712,6 +804,7 @@ LSP_DEF_NATIVE_METHOD(jboolean, HookBridge, hookMethod, jobject hookMethod, jcla
     }
     jobject backup = hook_item->GetBackup();
     if (!backup) return JNI_FALSE;
+    MaybeAddHookDebugRecord(env, hook_item, hookMethod, target, backup);
     JNIMonitor monitor(env, backup);
     for (const auto &existing_callback: hook_item->callbacks) {
         if (IsSameCallback(env, GetCallback(existing_callback.second), callback)) {
@@ -837,6 +930,18 @@ LSP_DEF_NATIVE_METHOD(jobjectArray, HookBridge, callbackSnapshot, jobject method
     return res;
 }
 
+LSP_DEF_NATIVE_METHOD(jlongArray, HookBridge, setDebugAndGetDebugInfo) {
+    hook_debug_enabled.store(true, std::memory_order_release);
+    jlong info[] = {
+            reinterpret_cast<jlong>(&hook_debug_head),
+            static_cast<jlong>(lsplant::GetEntryPointOffset()),
+            static_cast<jlong>(lsplant::GetAccessFlagsOffset()),
+    };
+    auto result = env->NewLongArray(3);
+    env->SetLongArrayRegion(result, 0, 3, info);
+    return result;
+}
+
 static JNINativeMethod gMethods[] = {
     LSP_NATIVE_METHOD(HookBridge, hookMethod, "(Ljava/lang/reflect/Executable;Ljava/lang/Class;ILjava/lang/Object;)Z"),
     LSP_NATIVE_METHOD(HookBridge, unhookMethod, "(Ljava/lang/reflect/Executable;Ljava/lang/Object;)Z"),
@@ -855,6 +960,7 @@ static JNINativeMethod gMethods[] = {
     LSP_NATIVE_METHOD(HookBridge, gettid, "()I"),
     LSP_NATIVE_METHOD(HookBridge, setTrusted, "(Ljava/lang/Object;)Z"),
     LSP_NATIVE_METHOD(HookBridge, callbackSnapshot, "(Ljava/lang/reflect/Executable;I)[Ljava/lang/Object;"),
+    LSP_NATIVE_METHOD(HookBridge, setDebugAndGetDebugInfo, "()[J"),
 };
 
 void RegisterHookBridge(JNIEnv *env) {

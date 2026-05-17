@@ -189,6 +189,30 @@ public class SettingsFragment extends BaseFragment {
                 });
             }
 
+            Preference dumpHookDebug = findPreference("dump_hook_debug");
+            MaterialSwitchPreference hookDebug = findPreference("hook_debug");
+            if (hookDebug != null) {
+                hookDebug.setEnabled(installed);
+                hookDebug.setChecked(installed && ConfigManager.isHookDebugEnabled());
+                hookDebug.setOnPreferenceChangeListener((preference, newValue) -> {
+                    boolean enabled = (boolean) newValue;
+                    return ConfigManager.setHookDebugEnabled(enabled);
+                });
+            }
+            if (dumpHookDebug != null) {
+                dumpHookDebug.setEnabled(installed);
+                dumpHookDebug.setOnPreferenceClickListener(preference -> {
+                    parentFragment.runAsync(() -> {
+                        var path = ConfigManager.dumpHookDebug();
+                        parentFragment.runOnUiThread(() -> parentFragment.showHint(
+                                path == null ? getString(R.string.settings_dump_hook_debug_failed) :
+                                        getString(R.string.settings_dump_hook_debug_saved, path),
+                                path == null));
+                    });
+                    return true;
+                });
+            }
+
             Preference backup = findPreference("backup");
             if (backup != null) {
                 backup.setEnabled(installed);

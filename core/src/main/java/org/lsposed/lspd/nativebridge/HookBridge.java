@@ -42,4 +42,6 @@ public class HookBridge {
     public static native boolean setTrusted(Object cookie);
 
     public static native Object[] callbackSnapshot(Executable method, int maxPriority);
+
+    public static native long[] setDebugAndGetDebugInfo();
 }

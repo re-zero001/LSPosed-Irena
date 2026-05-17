@@ -38,6 +38,7 @@ import org.lsposed.lspd.hooker.LoadedApkCreateCLHooker;
 import org.lsposed.lspd.hooker.OpenDexFileHooker;
 import org.lsposed.lspd.impl.LSPosedContext;
 import org.lsposed.lspd.impl.LSPosedHelper;
+import org.lsposed.lspd.nativebridge.HookBridge;
 import org.lsposed.lspd.service.ILSPApplicationService;
 import org.lsposed.lspd.util.Utils;
 
@@ -83,6 +84,10 @@ public class Startup {
     public static void initXposed(boolean isSystem, String processName, String appDir, ILSPApplicationService service) {
         // init logger
         ApplicationServiceClient.Init(service, processName);
+        var serviceClient = ApplicationServiceClient.serviceClient;
+        if (serviceClient != null && serviceClient.isHookDebugEnabled()) {
+            serviceClient.publishHookDebug(HookBridge.setDebugAndGetDebugInfo());
+        }
         XposedBridge.initXResources();
         XposedInit.startsSystemServer = isSystem;
         LSPosedContext.isSystemServer = isSystem;

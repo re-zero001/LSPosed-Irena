@@ -720,6 +720,22 @@ public class LSPManagerService extends ILSPManagerService.Stub {
     }
 
     @Override
+    public boolean getHookDebug() {
+        return ConfigManager.getInstance().hookDebug();
+    }
+
+    @Override
+    public void setHookDebug(boolean enabled) {
+        ConfigManager.getInstance().setHookDebug(enabled);
+    }
+
+    @Override
+    public String dumpHookDebug() throws RemoteException {
+        var service = ServiceManager.getApplicationService();
+        return service == null ? null : service.dumpHookDebug();
+    }
+
+    @Override
     public int getDex2OatWrapperCompatibility() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             return ServiceManager.getDex2OatService().getCompatibility();

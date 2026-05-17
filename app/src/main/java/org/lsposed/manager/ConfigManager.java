@@ -410,6 +410,34 @@ public class ConfigManager {
         }
     }
 
+    public static boolean isHookDebugEnabled() {
+        try {
+            return LSPManagerServiceHolder.getService().getHookDebug();
+        } catch (RemoteException e) {
+            Log.e(App.TAG, Log.getStackTraceString(e));
+            return false;
+        }
+    }
+
+    public static boolean setHookDebugEnabled(boolean enabled) {
+        try {
+            LSPManagerServiceHolder.getService().setHookDebug(enabled);
+            return true;
+        } catch (RemoteException e) {
+            Log.e(App.TAG, Log.getStackTraceString(e));
+            return false;
+        }
+    }
+
+    public static String dumpHookDebug() {
+        try {
+            return LSPManagerServiceHolder.getService().dumpHookDebug();
+        } catch (RemoteException e) {
+            Log.e(App.TAG, Log.getStackTraceString(e));
+            return null;
+        }
+    }
+
     public static int getDex2OatWrapperCompatibility() {
         try {
             return LSPManagerServiceHolder.getService().getDex2OatWrapperCompatibility();

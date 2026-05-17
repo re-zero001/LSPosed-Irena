@@ -34,6 +34,12 @@ import androidx.annotation.NonNull;
 
 import org.lsposed.lspd.models.Module;
 
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -44,14 +50,31 @@ public class LSPApplicationService extends ILSPApplicationService.Stub {
     final static int DEX_TRANSACTION_CODE = 1310096052;
     final static int OBFUSCATION_MAP_TRANSACTION_CODE = 724533732;
     final static int INVALIDATE_INLINE_HOOKS_TRANSACTION_CODE = 42424242;
+    final static int HOOK_DEBUG_TRANSACTION_CODE = 580665681;
+    final static int PUBLISH_HOOK_DEBUG_TRANSACTION_CODE = 580665682;
     // key: <uid, pid>
     private final static Map<Pair<Integer, Integer>, ProcessInfo> processes = new ConcurrentHashMap<>();
+
+    static class HookDebugInfo {
+        final long headAddress;
+        final int entryPointOffset;
+        final int accessFlagsOffset;
+        final boolean is64Bit;
+
+        HookDebugInfo(long headAddress, int entryPointOffset, int accessFlagsOffset, boolean is64Bit) {
+            this.headAddress = headAddress;
+            this.entryPointOffset = entryPointOffset;
+            this.accessFlagsOffset = accessFlagsOffset;
+            this.is64Bit = is64Bit;
+        }
+    }
 
     static class ProcessInfo implements DeathRecipient {
         final int uid;
         final int pid;
         final String processName;
         final IBinder heartBeat;
+        volatile HookDebugInfo hookDebugInfo = null;
 
         ProcessInfo(int uid, int pid, String processName, IBinder heartBeat) throws RemoteException {
             this.uid = uid;
@@ -110,6 +133,19 @@ public class LSPApplicationService extends ILSPApplicationService.Stub {
                 var uid = data.readInt();
                 var scope = new ConfigManager.ProcessScope(processName, uid);
                 reply.writeInt(ConfigManager.getInstance().shouldInvalidateInlineHooks(scope) ? 1 : 0);
+                return true;
+            }
+            case HOOK_DEBUG_TRANSACTION_CODE: {
+                reply.writeInt(ConfigManager.getInstance().hookDebug() ? 1 : 0);
+                return true;
+            }
+            case PUBLISH_HOOK_DEBUG_TRANSACTION_CODE: {
+                var processInfo = ensureRegistered();
+                processInfo.hookDebugInfo = new HookDebugInfo(
+                        data.readLong(),
+                        data.readInt(),
+                        data.readInt(),
+                        data.readInt() != 0);
                 return true;
             }
         }
@@ -174,6 +210,46 @@ public class LSPApplicationService extends ILSPApplicationService.Stub {
 
     public boolean hasRegister(int uid, int pid) {
         return processes.containsKey(new Pair<>(uid, pid));
+    }
+
+    String dumpHookDebug() throws RemoteException {
+        try {
+            var path = ConfigFileManager.getNewHookDebugLogPath();
+            try (var output = new PrintWriter(new OutputStreamWriter(
+                    new FileOutputStream(path), StandardCharsets.UTF_8))) {
+                dumpHookDebug(output);
+            }
+            return path.getAbsolutePath();
+        } catch (IOException e) {
+            Log.e(TAG, "dump hook debug", e);
+            throw new RemoteException(e.getMessage());
+        }
+    }
+
+    private void dumpHookDebug(PrintWriter writer) {
+        var snapshot = new ArrayList<>(processes.values());
+        boolean hasProcess = false;
+        for (var processInfo : snapshot) {
+            var info = processInfo.hookDebugInfo;
+            if (info == null || info.headAddress == 0) continue;
+            writer.print("pid=" + processInfo.pid +
+                    " uid=" + processInfo.uid +
+                    " name=" + processInfo.processName +
+                    (info.is64Bit ? " 64bit" : " 32bit"));
+            writer.println(String.format(" debugInfo=0x%x entryPointOff=%d accessFlagsOff=%d",
+                    info.headAddress, info.entryPointOffset, info.accessFlagsOffset));
+            try {
+                new HookDebugDumper(processInfo.pid, info.is64Bit, info.headAddress,
+                        info.entryPointOffset, info.accessFlagsOffset).dump(writer);
+            } catch (IOException | RuntimeException e) {
+                e.printStackTrace(writer);
+            }
+            writer.println();
+            hasProcess = true;
+        }
+        if (!hasProcess) {
+            writer.println("No process to dump");
+        }
     }
 
     void sendModuleBindersForRegisteredProcesses() {

@@ -94,6 +94,7 @@ public class ConfigManager {
 
     private boolean verboseLog = true;
     private boolean dexObfuscate = true;
+    private boolean hookDebug = false;
     private boolean enableStatusNotification = true;
     private Path miscPath = null;
 
@@ -291,6 +292,8 @@ public class ConfigManager {
         verboseLog = bool == null || (boolean) bool;
         bool = config.get("enable_dex_obfuscate");
         dexObfuscate = bool == null || (boolean) bool;
+        bool = config.get("enable_hook_debug");
+        hookDebug = bool != null && (boolean) bool;
 
         bool = config.get("enable_status_notification");
         enableStatusNotification = bool == null || (boolean) bool;
@@ -1313,6 +1316,16 @@ public class ConfigManager {
     public void setDexObfuscate(boolean on) {
         updateModulePrefs("lspd", 0, "config", "enable_dex_obfuscate", on);
         LSPManagerService.dispatchConfigChanged();
+    }
+
+    public void setHookDebug(boolean on) {
+        updateModulePrefs("lspd", 0, "config", "enable_hook_debug", on);
+        hookDebug = on;
+        LSPManagerService.dispatchConfigChanged();
+    }
+
+    public boolean hookDebug() {
+        return hookDebug;
     }
 
     public boolean scopeRequestBlocked(String packageName, int userId) {

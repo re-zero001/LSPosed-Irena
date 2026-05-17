@@ -115,6 +115,20 @@
             android:key="invalidate_inline_hooks"
             android:summary="@string/settings_invalidate_inline_hooks_summary"
             android:title="@string/settings_invalidate_inline_hooks" />
+
+        <rikka.material.preference.MaterialSwitchPreference
+            android:defaultValue="false"
+            android:icon="@drawable/ic_round_bug_report_24"
+            android:key="hook_debug"
+            android:persistent="false"
+            android:summary="@string/settings_enable_hook_debug_summary"
+            android:title="@string/settings_enable_hook_debug" />
+
+        <Preference
+            android:icon="@drawable/ic_outline_assignment_24"
+            android:key="dump_hook_debug"
+            android:summary="@string/settings_dump_hook_debug_summary"
+            android:title="@string/settings_dump_hook_debug" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/settings_group_repo">

@@ -21,7 +21,9 @@ package org.lsposed.lspd.core;
 
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
+import android.os.Process;
 import android.os.RemoteException;
 
 import androidx.annotation.NonNull;
@@ -34,6 +36,9 @@ import java.util.Collections;
 import java.util.List;
 
 public class ApplicationServiceClient implements ILSPApplicationService, IBinder.DeathRecipient {
+    private static final int HOOK_DEBUG_TRANSACTION_CODE = 580665681;
+    private static final int PUBLISH_HOOK_DEBUG_TRANSACTION_CODE = 580665682;
+
     public static ApplicationServiceClient serviceClient = null;
 
     final ILSPApplicationService service;
@@ -96,6 +101,39 @@ public class ApplicationServiceClient implements ILSPApplicationService, IBinder
         try {
             service.recordLoadedDex(apkPath);
         } catch (RemoteException | RuntimeException ignored) {
+        }
+    }
+
+    public boolean isHookDebugEnabled() {
+        var data = Parcel.obtain();
+        var reply = Parcel.obtain();
+        try {
+            if (!service.asBinder().transact(HOOK_DEBUG_TRANSACTION_CODE, data, reply, 0)) {
+                return false;
+            }
+            return reply.readInt() != 0;
+        } catch (RemoteException | RuntimeException ignored) {
+            return false;
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
+    }
+
+    public void publishHookDebug(long[] info) {
+        if (info == null || info.length < 3 || info[0] == 0) return;
+        var data = Parcel.obtain();
+        var reply = Parcel.obtain();
+        try {
+            data.writeLong(info[0]);
+            data.writeInt((int) info[1]);
+            data.writeInt((int) info[2]);
+            data.writeInt(Process.is64Bit() ? 1 : 0);
+            service.asBinder().transact(PUBLISH_HOOK_DEBUG_TRANSACTION_CODE, data, reply, 0);
+        } catch (RemoteException | RuntimeException ignored) {
+        } finally {
+            reply.recycle();
+            data.recycle();
         }
     }
 
