@@ -35,6 +35,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.IBinder;
+import android.os.ResultReceiver;
 import android.os.UserHandle;
 import android.system.ErrnoException;
 import android.system.Int32Ref;
@@ -53,6 +54,11 @@ public class HiddenApiBridge {
 
     public static IBinder Binder_allowBlocking(IBinder binder) {
         return Binder.allowBlocking(binder);
+    }
+
+    public static void IBinder_shellCommand(IBinder binder, FileDescriptor in, FileDescriptor out,
+                                            FileDescriptor err, String[] args, ResultReceiver resultReceiver) {
+        binder.shellCommand(in, out, err, args, null, resultReceiver);
     }
 
     public static void Resources_setImpl(Resources resources, ResourcesImpl impl) {

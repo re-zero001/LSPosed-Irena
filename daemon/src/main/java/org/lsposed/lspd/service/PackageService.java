@@ -41,8 +41,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.RemoteException;
+import android.os.ResultReceiver;
 import android.os.ServiceManager;
-import android.os.SystemProperties;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
 import android.util.Log;
 import android.util.Pair;
 
@@ -51,6 +54,7 @@ import androidx.annotation.Nullable;
 
 import org.lsposed.lspd.models.Application;
 
+import java.io.FileDescriptor;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -62,8 +66,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
+import hidden.HiddenApiBridge;
 import rikka.parcelablelist.ParcelableListSlice;
 
 public class PackageService {
@@ -419,10 +425,42 @@ public class PackageService {
                 return false;
             }
         }
-        IPackageManager pm = getPackageManager();
-        if (pm == null) return false;
-        return pm.performDexOptMode(packageName,
-                SystemProperties.getBoolean("dalvik.vm.usejitprofiles", false),
-                SystemProperties.get("pm.dexopt.install", "speed-profile"), true, true, null);
+        var service = ServiceManager.getService("package");
+        if (service == null) {
+            Log.e(TAG, "Cannot get pm");
+            return false;
+        }
+        var latch = new CountDownLatch(1);
+        var result = new int[]{-1};
+        var receiver = new ResultReceiver(null) {
+            @Override
+            protected void onReceiveResult(int resultCode, Bundle resultData) {
+                result[0] = resultCode;
+                latch.countDown();
+            }
+        };
+        FileDescriptor fd = null;
+        try {
+            fd = Os.open("/dev/null", OsConstants.O_RDWR | OsConstants.O_CLOEXEC, 0);
+            HiddenApiBridge.IBinder_shellCommand(service, fd, fd, fd,
+                    new String[]{"compile", "-r", "inactive", "-f", packageName}, receiver);
+            if (!latch.await(120L, TimeUnit.SECONDS)) {
+                Log.e(TAG, "DexOpt shellCommand timed out");
+            }
+            return result[0] == 0;
+        } catch (ErrnoException | InterruptedException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            Log.e(TAG, "DexOpt shellCommand failed", e);
+            return false;
+        } finally {
+            if (fd != null) {
+                try {
+                    Os.close(fd);
+                } catch (ErrnoException ignored) {
+                }
+            }
+        }
     }
 }

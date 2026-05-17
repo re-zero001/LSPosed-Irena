@@ -23,6 +23,10 @@ public interface IBinder {
 
     void dumpAsync(@NonNull FileDescriptor fd, @Nullable String[] args);
 
+    void shellCommand(@NonNull FileDescriptor in, @NonNull FileDescriptor out, @NonNull FileDescriptor err,
+                      @NonNull String[] args, @Nullable ShellCallback callback,
+                      @Nullable ResultReceiver resultReceiver);
+
     void linkToDeath(@NonNull DeathRecipient recipient, int flags);
 
     boolean unlinkToDeath(@NonNull DeathRecipient recipient, int flags);

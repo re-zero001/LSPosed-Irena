@@ -42,6 +42,13 @@ public class Binder implements IBinder {
     }
 
     @Override
+    public void shellCommand(@NonNull FileDescriptor in, @NonNull FileDescriptor out, @NonNull FileDescriptor err,
+                             @NonNull String[] args, @Nullable ShellCallback callback,
+                             @Nullable ResultReceiver resultReceiver) {
+        throw new RuntimeException("STUB");
+    }
+
+    @Override
     public void linkToDeath(@NonNull DeathRecipient recipient, int flags) {
         throw new RuntimeException("STUB");
     }
