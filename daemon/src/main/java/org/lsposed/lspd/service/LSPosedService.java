@@ -497,10 +497,11 @@ public class LSPosedService extends ILSPosedService.Stub {
     }
 
     @Override
-    public void dispatchSystemServerContext(IBinder appThread, IBinder activityToken, String api) {
+    public void dispatchSystemServerContext(IBinder appThread, IBinder activityToken, IBinder systemServerAgent, String api) {
         Log.d(TAG, "received system context");
         var runningUids = LSPModuleService.uidSnapshot();
         this.appThread = appThread;
+        PackageService.setSystemServerAgent(systemServerAgent == null ? null : new SystemServerAgent(systemServerAgent));
         ConfigManager.getInstance().setApi(api);
         ActivityManagerService.onSystemServerContext(IApplicationThread.Stub.asInterface(appThread), activityToken);
         registerBootCompleteReceiver();
@@ -523,6 +524,7 @@ public class LSPosedService extends ILSPosedService.Stub {
     void onSystemServerDied() {
         bootCompleted = false;
         appThread = null;
+        PackageService.setSystemServerAgent(null);
         ActivityManagerService.clearSystemServerContext();
         LSPModuleService.binderClear();
     }

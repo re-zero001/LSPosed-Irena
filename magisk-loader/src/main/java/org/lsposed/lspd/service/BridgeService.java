@@ -27,6 +27,7 @@ import android.app.IApplicationThread;
 import android.content.Context;
 import android.os.Binder;
 import android.os.IBinder;
+import android.os.IInterface;
 import android.os.Parcel;
 import android.os.RemoteException;
 import android.util.Log;
@@ -36,9 +37,11 @@ import androidx.annotation.Nullable;
 
 import org.lsposed.lspd.BuildConfig;
 
-public class BridgeService {
+public class BridgeService extends Binder implements IInterface {
     private static final int TRANSACTION_CODE = ('_' << 24) | ('L' << 16) | ('S' << 8) | 'P';
     private static final String DESCRIPTOR = "LSPosed";
+    private static final String AGENT_DESCRIPTOR = "org.lsposed.lspd.agent.ILSPSystemServerAgent";
+    private static final int TRANSACTION_GET_SERVICE = 3;
     protected static final String TAG = "LSPosed-Bridge";
 
     enum ACTION {
@@ -51,6 +54,22 @@ public class BridgeService {
     // for client
     private static IBinder serviceBinder = null;
     private static ILSPosedService service = null;
+    private static volatile BridgeService systemServerAgent = null;
+
+    public BridgeService() {
+        attachInterface(this, AGENT_DESCRIPTOR);
+    }
+
+    private static BridgeService getSystemServerAgent() {
+        if (systemServerAgent == null) {
+            synchronized (BridgeService.class) {
+                if (systemServerAgent == null) {
+                    systemServerAgent = new BridgeService();
+                }
+            }
+        }
+        return systemServerAgent;
+    }
 
     // for client
     private static final IBinder.DeathRecipient serviceRecipient = new IBinder.DeathRecipient() {
@@ -86,7 +105,7 @@ public class BridgeService {
         try {
             IApplicationThread at = ActivityThread.currentActivityThread().getApplicationThread();
             Context ctx = ActivityThread.currentActivityThread().getSystemContext();
-            service.dispatchSystemServerContext(at.asBinder(), Context_getActivityToken(ctx), BuildConfig.FLAVOR);
+            service.dispatchSystemServerContext(at.asBinder(), Context_getActivityToken(ctx), getSystemServerAgent().asBinder(), BuildConfig.FLAVOR);
         } catch (Throwable e) {
             Log.e(TAG, "dispatch context: ", e);
         }
@@ -95,6 +114,33 @@ public class BridgeService {
 
     public static ILSPosedService getService() {
         return service;
+    }
+
+    @Override
+    public IBinder asBinder() {
+        return this;
+    }
+
+    @Override
+    protected boolean onTransact(int code, @NonNull Parcel data, @Nullable Parcel reply, int flags) throws RemoteException {
+        if (code == INTERFACE_TRANSACTION) {
+            if (reply != null) {
+                reply.writeString(AGENT_DESCRIPTOR);
+            }
+            return true;
+        }
+        if (!ParcelUtils.safeEnforceInterface(data, AGENT_DESCRIPTOR)) {
+            return super.onTransact(code, data, reply, flags);
+        }
+        if (code == TRANSACTION_GET_SERVICE) {
+            IBinder binder = android.os.ServiceManager.getService(data.readString());
+            if (reply != null) {
+                reply.writeNoException();
+                reply.writeStrongBinder(binder);
+            }
+            return true;
+        }
+        return super.onTransact(code, data, reply, flags);
     }
 
     @SuppressWarnings({"unused", "RedundantSuppression"})

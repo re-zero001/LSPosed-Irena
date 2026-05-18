@@ -78,12 +78,12 @@ ui_print "- Extracting module files"
 extract "$ZIPFILE" 'module.prop'        "$MODPATH"
 extract "$ZIPFILE" 'action.sh'          "$MODPATH"
 extract "$ZIPFILE" 'post-fs-data.sh'    "$MODPATH"
-extract "$ZIPFILE" 'service.sh'         "$MODPATH"
 extract "$ZIPFILE" 'uninstall.sh'       "$MODPATH"
 extract "$ZIPFILE" 'sepolicy.rule'      "$MODPATH"
 extract "$ZIPFILE" 'framework/lspd.dex' "$MODPATH"
 extract "$ZIPFILE" 'daemon.apk'         "$MODPATH"
 extract "$ZIPFILE" 'daemon'             "$MODPATH"
+extract "$ZIPFILE" 'lspd'               "$MODPATH"
 rm -f /data/adb/lspd/manager.apk
 extract "$ZIPFILE" 'manager.apk'        "$MODPATH"
 
@@ -146,6 +146,7 @@ fi
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm_recursive "$MODPATH/bin" 0 2000 0755 0755
 chmod 0744 "$MODPATH/daemon"
+chmod 0744 "$MODPATH/lspd"
 
 if [ "$(grep_prop ro.maple.enable)" == "1" ]; then
   ui_print "- Add ro.maple.enable=0"

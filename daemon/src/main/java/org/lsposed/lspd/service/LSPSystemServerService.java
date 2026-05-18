@@ -20,11 +20,9 @@
 package org.lsposed.lspd.service;
 
 import static org.lsposed.lspd.service.ServiceManager.TAG;
-import static org.lsposed.lspd.service.ServiceManager.getSystemServiceManager;
 
 import android.os.Build;
 import android.os.IBinder;
-import android.os.IServiceCallback;
 import android.os.Parcel;
 import android.os.RemoteException;
 import android.os.SystemProperties;
@@ -33,47 +31,67 @@ import android.util.Log;
 public class LSPSystemServerService extends ILSPSystemServerService.Stub implements IBinder.DeathRecipient {
 
     public static final String PROXY_SERVICE_NAME = "serial";
+    private static final int MAIN_SERVICE_TRANSACTION_CODE = 1280528461;
 
-    private IBinder originService = null;
+    private static native void nativeStartBridge();
+
+    private final int maxRetry;
+    private IBinder bridgeService = null;
     private int requested;
 
     public boolean systemServerRequested() {
         return requested > 0;
     }
 
-    public void putBinderForSystemServer() {
-        android.os.ServiceManager.addService(PROXY_SERVICE_NAME, this);
+    public void onSystemServerDied() {
         binderDied();
+        if (requested > 0) {
+            requested = -maxRetry;
+        }
+    }
+
+    public synchronized boolean startBridge() {
+        if (bridgeService == null || !bridgeService.pingBinder()) {
+            Log.i(TAG, "LSPSystemServerService: starting new bridge");
+            nativeStartBridge();
+            try {
+                bridgeService = android.os.ServiceManager.getService(PROXY_SERVICE_NAME);
+                if (bridgeService == null) {
+                    Log.e(TAG, "LSPSystemServerService: bridge service unavailable");
+                    return false;
+                }
+                bridgeService.linkToDeath(this, 0);
+                Log.d(TAG, "LSPSystemServerService: startBridge: " + bridgeService);
+            } catch (Throwable e) {
+                bridgeService = null;
+                Log.e(TAG, "LSPSystemServerService: startBridge: ", e);
+                return false;
+            }
+        } else {
+            Log.w(TAG, "LSPSystemServerService: bridge service still existing?");
+        }
+
+        var data = Parcel.obtain();
+        try {
+            data.writeStrongBinder(this);
+            if (!bridgeService.transact(SystemServerBridgeService.TRANSACTION_PUT_BINDER, data, null, 0)) {
+                Log.w(TAG, "LSPSystemServerService: bridge rejected binder");
+                return false;
+            }
+        } catch (Throwable e) {
+            Log.e(TAG, "LSPSystemServerService: put binder: ", e);
+            binderDied();
+            return false;
+        } finally {
+            data.recycle();
+        }
+        return true;
     }
 
     public LSPSystemServerService(int maxRetry) {
         Log.d(TAG, "LSPSystemServerService::LSPSystemServerService");
+        this.maxRetry = maxRetry;
         requested = -maxRetry;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Registers a callback when system is registering an authentic "serial" service
-            // And we are proxying all requests to that system service
-            var serviceCallback = new IServiceCallback.Stub() {
-                @Override
-                public void onRegistration(String name, IBinder binder) {
-                    Log.d(TAG, "LSPSystemServerService::LSPSystemServerService onRegistration: " + name + " " + binder);
-                    if (name.equals(PROXY_SERVICE_NAME) && binder != null && binder != LSPSystemServerService.this) {
-                        Log.d(TAG, "Register " + name + " " + binder);
-                        originService = binder;
-                        LSPSystemServerService.this.linkToDeath();
-                    }
-                }
-
-                @Override
-                public IBinder asBinder() {
-                    return this;
-                }
-            };
-            try {
-                getSystemServiceManager().registerForNotifications(PROXY_SERVICE_NAME, serviceCallback);
-            } catch (Throwable e) {
-                Log.e(TAG, "unregister: ", e);
-            }
-        }
     }
 
     @Override
@@ -94,9 +112,7 @@ public class LSPSystemServerService extends ILSPSystemServerService.Stub impleme
     @Override
     public boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
         Log.d(TAG, "LSPSystemServerService.onTransact: code=" + code);
-        if (originService != null) {
-            return originService.transact(code, data, reply, flags);
-        }
+        exitBridge();
 
         switch (code) {
             case BridgeService.TRANSACTION_CODE -> {
@@ -119,25 +135,46 @@ public class LSPSystemServerService extends ILSPSystemServerService.Stub impleme
                 // Proxy LSP dex transaction to Application Binder
                 return ServiceManager.getApplicationService().onTransact(code, data, reply, flags);
             }
+            case MAIN_SERVICE_TRANSACTION_CODE -> {
+                var service = ServiceManager.getMainServiceBinder();
+                if (reply == null || service == null) {
+                    Log.w(TAG, "LSPSystemServerService.onTransact main service unavailable");
+                    return false;
+                }
+                Log.d(TAG, "LSPSystemServerService.onTransact return main service: " + service);
+                reply.writeNoException();
+                reply.writeStrongBinder(service);
+                return true;
+            }
             default -> {
                 return super.onTransact(code, data, reply, flags);
             }
         }
     }
 
-    public void linkToDeath() {
+    private void exitBridge() {
+        var bridge = bridgeService;
+        if (bridge == null) {
+            return;
+        }
+        var data = Parcel.obtain();
         try {
-            originService.linkToDeath(this, 0);
-        } catch (Throwable e) {
-            Log.e(TAG, "system server service: link to death", e);
+            bridge.transact(SystemServerBridgeService.TRANSACTION_EXIT, data, null, IBinder.FLAG_ONEWAY);
+        } catch (Throwable ignored) {
+        } finally {
+            data.recycle();
         }
     }
 
     @Override
-    public void binderDied() {
-        if (originService != null) {
-            originService.unlinkToDeath(this, 0);
-            originService = null;
+    public synchronized void binderDied() {
+        if (bridgeService != null) {
+            Log.w(TAG, "LSPosedSystemServerBridge: bridge service terminated: " + bridgeService);
+            try {
+                bridgeService.unlinkToDeath(this, 0);
+            } catch (Throwable ignored) {
+            }
+            bridgeService = null;
         }
     }
 

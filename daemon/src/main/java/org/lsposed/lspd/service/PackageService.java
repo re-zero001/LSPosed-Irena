@@ -83,6 +83,7 @@ public class PackageService {
 
     private static IPackageManager pm = null;
     private static IBinder binder = null;
+    private static SystemServerAgent systemServerAgent = null;
     private static final Method sGetInstalledPackages =
             Build.VERSION.SDK_INT >= 37 ? findGetInstalledPackages() : null;
 
@@ -150,15 +151,30 @@ public class PackageService {
         @Override
         public void binderDied() {
             Log.w(TAG, "pm is dead");
-            binder.unlinkToDeath(this, 0);
+            if (binder != null) {
+                binder.unlinkToDeath(this, 0);
+            }
             binder = null;
             pm = null;
         }
     };
 
-    private static IPackageManager getPackageManager() {
+    static void setSystemServerAgent(@Nullable SystemServerAgent agent) {
+        systemServerAgent = agent;
+        binder = null;
+        pm = null;
+    }
+
+    static IPackageManager getPackageManager() {
         if (binder == null || pm == null) {
-            binder = ServiceManager.getService("package");
+            try {
+                binder = systemServerAgent == null ? null : systemServerAgent.getService("package");
+            } catch (RemoteException e) {
+                Log.e(TAG, "get package service from system server agent", e);
+            }
+            if (binder == null) {
+                binder = ServiceManager.getService("package");
+            }
             if (binder == null) return null;
             try {
                 binder.linkToDeath(recipient, 0);

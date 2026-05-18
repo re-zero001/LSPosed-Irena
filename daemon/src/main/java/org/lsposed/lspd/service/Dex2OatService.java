@@ -410,7 +410,7 @@ public class Dex2OatService {
     }
 
     private static String[] getPackagesForUid(int uid) throws RemoteException {
-        IPackageManager pm = IPackageManager.Stub.asInterface(android.os.ServiceManager.getService("package"));
+        IPackageManager pm = PackageService.getPackageManager();
         return pm == null ? null : pm.getPackagesForUid(uid);
     }
 

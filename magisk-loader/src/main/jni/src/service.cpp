@@ -48,6 +48,7 @@ namespace lspd {
 
     std::atomic<uint64_t> last_failed_id = ~0;
     constexpr const char *MONITOR_PATH = "/data/adb/lspd/monitor";
+    constexpr uint8_t MONITOR_COMMAND_PING = 1;
     constexpr uint8_t MONITOR_COMMAND_SCOPE = 2;
 
     std::string ReadMonitorSocketName() {
@@ -73,6 +74,68 @@ namespace lspd {
         }
         close(fd);
         return socket_name;
+    }
+
+    int ConnectMonitorSocket(std::string_view socket_name) {
+        if (socket_name.empty()) {
+            return -1;
+        }
+
+        int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (fd < 0) {
+            return -1;
+        }
+
+        sockaddr_un address{};
+        address.sun_family = AF_UNIX;
+        if (socket_name.size() + 1 > sizeof(address.sun_path)) {
+            close(fd);
+            return -1;
+        }
+        address.sun_path[0] = '\0';
+        memcpy(address.sun_path + 1, socket_name.data(), socket_name.size());
+        auto address_length = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + 1 + socket_name.size());
+        int connect_result;
+        do {
+            connect_result = connect(fd, reinterpret_cast<sockaddr *>(&address), address_length);
+        } while (connect_result < 0 && errno == EINTR);
+        if (connect_result < 0) {
+            close(fd);
+            return -1;
+        }
+        return fd;
+    }
+
+    bool WriteAll(int fd, const void *data, size_t size) {
+        auto bytes = static_cast<const char *>(data);
+        while (size > 0) {
+            ssize_t count;
+            do {
+                count = write(fd, bytes, size);
+            } while (count < 0 && errno == EINTR);
+            if (count <= 0) {
+                return false;
+            }
+            bytes += count;
+            size -= count;
+        }
+        return true;
+    }
+
+    bool ReadAll(int fd, void *data, size_t size) {
+        auto bytes = static_cast<char *>(data);
+        while (size > 0) {
+            ssize_t count;
+            do {
+                count = read(fd, bytes, size);
+            } while (count < 0 && errno == EINTR);
+            if (count <= 0) {
+                return false;
+            }
+            bytes += count;
+            size -= count;
+        }
+        return true;
     }
 
     class IPCThreadState {
@@ -332,89 +395,49 @@ namespace lspd {
         return service;
     }
 
+    bool Service::RequestStartBridgeFromMonitor() {
+        auto socket_name = ReadMonitorSocketName();
+        int fd = ConnectMonitorSocket(socket_name);
+        if (fd < 0) {
+            return false;
+        }
+        auto close_fd = [&fd]() { close(fd); };
+        auto command = MONITOR_COMMAND_PING;
+        uint8_t response = 0;
+        auto ok = WriteAll(fd, &command, sizeof(command)) && ReadAll(fd, &response, sizeof(response));
+        close_fd();
+        return ok && response == 1;
+    }
+
     int Service::RequestScopeStatusFromMonitor(std::string_view process_name, int app_id, int user_id) {
         auto socket_name = ReadMonitorSocketName();
-        if (socket_name.empty()) {
-            return -1;
-        }
-
-        int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        int fd = ConnectMonitorSocket(socket_name);
         if (fd < 0) {
             return -1;
         }
         auto close_fd = [&fd]() {
-            if (fd >= 0) {
-                close(fd);
-                fd = -1;
-            }
+            close(fd);
+            fd = -1;
         };
         auto fail = [&close_fd]() {
             close_fd();
             return -1;
         };
 
-        sockaddr_un address{};
-        address.sun_family = AF_UNIX;
-        if (socket_name.size() + 1 > sizeof(address.sun_path)) {
-            return fail();
-        }
-        address.sun_path[0] = '\0';
-        memcpy(address.sun_path + 1, socket_name.data(), socket_name.size());
-        auto address_length = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + 1 + socket_name.size());
-        int connect_result;
-        do {
-            connect_result = connect(fd, reinterpret_cast<sockaddr *>(&address), address_length);
-        } while (connect_result < 0 && errno == EINTR);
-        if (connect_result < 0) {
-            return fail();
-        }
-
-        auto write_all = [](int fd, const void *data, size_t size) {
-            auto bytes = static_cast<const char *>(data);
-            while (size > 0) {
-                ssize_t count;
-                do {
-                    count = write(fd, bytes, size);
-                } while (count < 0 && errno == EINTR);
-                if (count <= 0) {
-                    return false;
-                }
-                bytes += count;
-                size -= count;
-            }
-            return true;
-        };
-
-        auto read_all = [](int fd, void *data, size_t size) {
-            auto bytes = static_cast<char *>(data);
-            while (size > 0) {
-                ssize_t count;
-                do {
-                    count = read(fd, bytes, size);
-                } while (count < 0 && errno == EINTR);
-                if (count <= 0) {
-                    return false;
-                }
-                bytes += count;
-                size -= count;
-            }
-            return true;
-        };
-
         auto process_name_length = static_cast<int32_t>(process_name.size());
         auto scope_id = static_cast<int32_t>(app_id);
         auto user = static_cast<int32_t>(user_id);
         auto command = MONITOR_COMMAND_SCOPE;
-        if (!write_all(fd, &command, sizeof(command)) ||
-            !write_all(fd, &process_name_length, sizeof(process_name_length)) ||
-            !write_all(fd, process_name.data(), process_name.size()) ||
-            !write_all(fd, &scope_id, sizeof(scope_id)) ||
-            !write_all(fd, &user, sizeof(user))) {
+        if (!WriteAll(fd, &command, sizeof(command)) ||
+            !WriteAll(fd, &process_name_length, sizeof(process_name_length)) ||
+            !WriteAll(fd, process_name.data(), process_name.size()) ||
+            !WriteAll(fd, &scope_id, sizeof(scope_id)) ||
+            !WriteAll(fd, &user, sizeof(user))) {
             return fail();
         }
 
         uint8_t response = 0;
-        if (!read_all(fd, &response, sizeof(response))) {
+        if (!ReadAll(fd, &response, sizeof(response))) {
             return fail();
         }
         close_fd();
@@ -441,26 +464,34 @@ namespace lspd {
             LOGE("Service not initialized");
             return {env, nullptr};
         }
-        // Get Binder for LSPSystemServerService.
-        // The binder itself was inject into system service "serial"
+        // Get the temporary bridge first; transaction 1 returns LSPSystemServerService.
         auto bridge_service_name = JNI_NewStringUTF(env, SYSTEM_SERVER_BRIDGE_SERVICE_NAME);
-        ScopedLocalRef<jobject> binder{env, nullptr};
+        ScopedLocalRef<jobject> system_server_binder{env, nullptr};
         for (int i = 0; i < 3; ++i) {
-            binder = JNI_CallStaticObjectMethod(env, service_manager_class_,
-                                                get_service_method_, bridge_service_name);
-            if (binder) {
-                LOGD("Got binder for system server");
+            if (i > 0) {
+                RequestStartBridgeFromMonitor();
+            }
+            auto bridge_binder = JNI_CallStaticObjectMethod(env, service_manager_class_,
+                                                            get_service_method_, bridge_service_name);
+            if (bridge_binder) {
+                Wrapper wrapper{env, this};
+                if (wrapper.transact(bridge_binder, SYSTEM_SERVER_BRIDGE_TRANSACTION_GET_BINDER)) {
+                    system_server_binder = JNI_CallObjectMethod(env, wrapper.reply, read_strong_binder_method_);
+                }
+            }
+            if (system_server_binder) {
+                LOGD("Got system server binder from bridge");
                 break;
             }
             LOGI("Fail to get binder for system server, try again in 1s");
             using namespace std::chrono_literals;
             std::this_thread::sleep_for(1s);
         }
-        if (!binder) {
+        if (!system_server_binder) {
             LOGW("Fail to get binder for system server");
             return {env, nullptr};
         }
-        return binder;
+        return system_server_binder;
     }
 
     ScopedLocalRef<jobject> Service::RequestApplicationBinderFromSystemServer(JNIEnv *env, const ScopedLocalRef<jobject> &system_server_binder) {

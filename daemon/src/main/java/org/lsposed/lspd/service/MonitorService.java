@@ -79,7 +79,9 @@ final class MonitorService implements Runnable {
         }
 
         switch (command) {
-            case COMMAND_PING -> outputStream.write(1);
+            case COMMAND_PING -> {
+                outputStream.write(ServiceManager.startBridge() ? 1 : 0);
+            }
             case COMMAND_SCOPE -> {
                 var processNameLength = readInt(inputStream);
                 if (processNameLength < 0 || processNameLength > MAX_PROCESS_NAME_LENGTH) {

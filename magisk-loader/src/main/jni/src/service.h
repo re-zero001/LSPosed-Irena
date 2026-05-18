@@ -41,6 +41,7 @@ namespace lspd {
         constexpr static auto BRIDGE_SERVICE_DESCRIPTOR = "LSPosed"sv;
         constexpr static auto BRIDGE_SERVICE_NAME = "activity"sv;
         constexpr static auto SYSTEM_SERVER_BRIDGE_SERVICE_NAME = "serial"sv;
+        constexpr static jint SYSTEM_SERVER_BRIDGE_TRANSACTION_GET_BINDER = 1;
         constexpr static jint BRIDGE_ACTION_GET_BINDER = 2;
         inline static jint SET_ACTIVITY_CONTROLLER_CODE = -1;
 
@@ -86,6 +87,8 @@ namespace lspd {
         lsplant::ScopedLocalRef<jobject> RequestSystemServerBinder(JNIEnv *env);
 
         lsplant::ScopedLocalRef<jobject> RequestApplicationBinderFromSystemServer(JNIEnv *env, const lsplant::ScopedLocalRef<jobject> &system_server_binder);
+
+        bool RequestStartBridgeFromMonitor();
 
         int RequestScopeStatusFromMonitor(std::string_view process_name, int app_id, int user_id);
 

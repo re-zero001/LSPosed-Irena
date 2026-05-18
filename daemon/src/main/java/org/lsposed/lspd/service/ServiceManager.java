@@ -28,8 +28,10 @@ import android.os.IBinder;
 import android.os.IServiceManager;
 import android.os.Looper;
 import android.os.Parcel;
+import android.os.ParcelFileDescriptor;
 import android.os.Process;
 import android.os.RemoteException;
+import android.system.Os;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -64,6 +66,7 @@ public class ServiceManager {
     private static MonitorService monitorService = null;
 
     private static final ExecutorService executorService = Executors.newSingleThreadExecutor();
+    private static final String SYSTEM_SERVER_BRIDGE_ARG = "--system-server-bridge";
 
     @RequiresApi(Build.VERSION_CODES.Q)
     public static Dex2OatService getDex2OatService() {
@@ -92,6 +95,11 @@ public class ServiceManager {
 
     // call by ourselves
     public static void start(String[] args) {
+        if (args.length == 3 && SYSTEM_SERVER_BRIDGE_ARG.equals(args[0])) {
+            startSystemServerBridge(args);
+            return;
+        }
+
         if (!ConfigFileManager.tryLock()) System.exit(0);
 
         int systemServerMaxRetry = 1;
@@ -128,12 +136,13 @@ public class ServiceManager {
         managerService = new LSPManagerService();
         systemServerService = new LSPSystemServerService(systemServerMaxRetry);
 
-        systemServerService.putBinderForSystemServer();
-
         // get config before package service is started
         // otherwise getInstance will trigger module/scope cache
         var configManager = ConfigManager.getInstance();
         // --- DO NOT call ConfigManager.getInstance later!!! ---
+
+        monitorService = new MonitorService();
+        monitorService.start();
 
         ActivityThread.systemMain();
 
@@ -151,9 +160,16 @@ public class ServiceManager {
 
         ConfigFileManager.reloadConfiguration();
 
-        monitorService = new MonitorService();
-        monitorService.start();
+        sendBinderToBridge();
+        if (!configManager.verboseLog()) {
+            logcatService.stopVerbose();
+        }
+        Looper.loop();
+        throw new RuntimeException("Main thread loop unexpectedly exited");
+    }
 
+    static void sendBinderToBridge() {
+        if (mainService == null) return;
         BridgeService.send(mainService, new BridgeService.Listener() {
             @Override
             public void onSystemServerRestarted() {
@@ -180,22 +196,39 @@ public class ServiceManager {
                     Dex2OatService.setCompatibilityEnabled(false);
                 }
                 mainService.onSystemServerDied();
-                systemServerService.putBinderForSystemServer();
+                systemServerService.onSystemServerDied();
                 managerService.onSystemServerDied();
             }
         });
+    }
 
-        // Force logging on boot, now let's see if we need to stop logging
-        if (!configManager.verboseLog()) {
-            logcatService.stopVerbose();
+    static boolean startBridge() {
+        return systemServerService != null && systemServerService.startBridge();
+    }
+
+    private static void startSystemServerBridge(String[] args) {
+        int readyFd = Integer.parseInt(args[1]);
+        int daemonPid = Integer.parseInt(args[2]);
+        Log.i(TAG, "LSPosedSystemServerBridge: start");
+        Looper.prepareMainLooper();
+        try {
+            android.os.ServiceManager.addService(LSPSystemServerService.PROXY_SERVICE_NAME, new SystemServerBridgeService(daemonPid));
+            try (var ready = ParcelFileDescriptor.adoptFd(readyFd)) {
+                Os.write(ready.getFileDescriptor(), new byte[]{1}, 0, 1);
+            }
+            Looper.loop();
+        } catch (Throwable e) {
+            Log.e(TAG, "LSPosedSystemServerBridge: ", e);
+            throw new RuntimeException(e);
         }
-
-        Looper.loop();
-        throw new RuntimeException("Main thread loop unexpectedly exited");
     }
 
     public static LSPApplicationService getApplicationService() {
         return applicationService;
+    }
+
+    static IBinder getMainServiceBinder() {
+        return mainService == null ? null : mainService.asBinder();
     }
 
     public static LSPApplicationService requestApplicationService(int uid, int pid, String processName, IBinder heartBeat) {
