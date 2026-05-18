@@ -22,6 +22,8 @@
 #include <linux/fs.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include <random>
+#include <string>
 
 #include "config_impl.h"
 #include "elf_util.h"
@@ -49,6 +51,41 @@ namespace lspd {
 
     static constexpr uid_t kAidInjected = INJECTED_AID;
     static constexpr uid_t kAidInet = 3003;
+
+    struct GeneratedHookerNames {
+        std::string class_name;
+        std::string source_name;
+        std::string field_name;
+    };
+
+    static std::string RandomJavaIdentifier(size_t length) {
+        static constexpr char first_chars[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        static constexpr char other_chars[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+        thread_local static std::mt19937 rng{std::random_device{}()};
+        std::uniform_int_distribution<size_t> first_pick(0, sizeof(first_chars) - 2);
+        std::uniform_int_distribution<size_t> other_pick(0, sizeof(other_chars) - 2);
+
+        std::string out;
+        out.reserve(length);
+        out += first_chars[first_pick(rng)];
+        for (size_t i = 1; i < length; ++i) {
+            out += other_chars[other_pick(rng)];
+        }
+        return out;
+    }
+
+    static const GeneratedHookerNames &GetGeneratedHookerNames() {
+        static const auto names = [] {
+            auto package_prefix = RandomJavaIdentifier(8) + "." + RandomJavaIdentifier(8) + ".";
+            return GeneratedHookerNames{
+                    .class_name = package_prefix + RandomJavaIdentifier(12),
+                    .source_name = RandomJavaIdentifier(12),
+                    .field_name = RandomJavaIdentifier(10),
+            };
+        }();
+        return names;
+    }
 
     void MagiskLoader::LoadDex(JNIEnv *env, PreloadedDex &&dex) {
         auto classloader = JNI_FindClass(env, "java/lang/ClassLoader");
@@ -115,6 +152,7 @@ namespace lspd {
             LoadDex(env, PreloadedDex(dex_fd, size));
             close(dex_fd);
             instance->HookBridge(*this, env);
+            const auto &generated_names = GetGeneratedHookerNames();
 
             // always inject into system server
             lsplant::InitInfo initInfo{
@@ -131,6 +169,9 @@ namespace lspd {
                 .art_symbol_prefix_resolver = [](auto symbol) {
                     return GetArt()->getSymbPrefixFirstAddress(symbol);
                 },
+                .generated_class_name = generated_names.class_name,
+                .generated_source_name = generated_names.source_name,
+                .generated_field_name = generated_names.field_name,
             };
             InitArtHooker(env, initInfo);
             InitHooks(env);
@@ -205,6 +246,7 @@ namespace lspd {
         auto binder = skip_ ? ScopedLocalRef<jobject>{env, nullptr}
                             : instance->RequestBinder(env, nice_name);
         if (binder) {
+            const auto &generated_names = GetGeneratedHookerNames();
             lsplant::InitInfo initInfo{
                     .inline_hooker = [](auto t, auto r) {
                         return HookAndTrackInlineHook(t, r);
@@ -218,6 +260,9 @@ namespace lspd {
                     .art_symbol_prefix_resolver = [](auto symbol) {
                         return GetArt()->getSymbPrefixFirstAddress(symbol);
                     },
+                    .generated_class_name = generated_names.class_name,
+                    .generated_source_name = generated_names.source_name,
+                    .generated_field_name = generated_names.field_name,
             };
             auto [dex_fd, size] = instance->RequestLSPDex(env, binder);
             auto obfs_map = instance->RequestObfuscationMap(env, binder);

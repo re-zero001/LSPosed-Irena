@@ -38,6 +38,7 @@
 #include <list>
 #include <dlfcn.h>
 #include <mutex>
+#include <random>
 #include <string>
 #include <vector>
 #include "native_util.h"
@@ -86,6 +87,41 @@ namespace lspd {
 
     std::vector<void *> dirtyLibArtMappings;
     std::vector<LibArtTextMap> remappedLibArtTextMappings;
+
+    struct GeneratedHookerNames {
+        std::string class_name;
+        std::string source_name;
+        std::string field_name;
+    };
+
+    static std::string RandomJavaIdentifier(size_t length) {
+        static constexpr char first_chars[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        static constexpr char other_chars[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+        thread_local static std::mt19937 rng{std::random_device{}()};
+        std::uniform_int_distribution<size_t> first_pick(0, sizeof(first_chars) - 2);
+        std::uniform_int_distribution<size_t> other_pick(0, sizeof(other_chars) - 2);
+
+        std::string out;
+        out.reserve(length);
+        out += first_chars[first_pick(rng)];
+        for (size_t i = 1; i < length; ++i) {
+            out += other_chars[other_pick(rng)];
+        }
+        return out;
+    }
+
+    static const GeneratedHookerNames &GetGeneratedHookerNames() {
+        static const auto names = [] {
+            auto package_prefix = RandomJavaIdentifier(8) + "." + RandomJavaIdentifier(8) + ".";
+            return GeneratedHookerNames{
+                    .class_name = package_prefix + RandomJavaIdentifier(12),
+                    .source_name = RandomJavaIdentifier(12),
+                    .field_name = RandomJavaIdentifier(10),
+            };
+        }();
+        return names;
+    }
 
     std::unique_ptr<void, std::function<void(void *)>> protected_page(
             mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_SHARED, -1, 0),
@@ -278,6 +314,7 @@ namespace lspd {
 
     void RegisterNativeLib(const std::string &library_name) {
         static bool initialized = []() {
+            const auto &generated_names = GetGeneratedHookerNames();
             return InstallNativeAPI(lsplant::InitInfo{
                 .inline_hooker = [](auto t, auto r) {
                     return HookFunctionWithoutRecording(t, r);
@@ -291,6 +328,9 @@ namespace lspd {
                 .art_symbol_prefix_resolver = [](auto symbol) {
                     return SandHook::ElfImg("/linker").getSymbPrefixFirstAddress(symbol);
                 },
+                .generated_class_name = generated_names.class_name,
+                .generated_source_name = generated_names.source_name,
+                .generated_field_name = generated_names.field_name,
             });
         }();
         if (!initialized) [[unlikely]] return;
