@@ -37,6 +37,7 @@ import android.util.Log;
 import androidx.annotation.Nullable;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -61,6 +62,7 @@ final class PackageMonitorService {
     private final ConcurrentHashMap<String, ModuleInfo> modules = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Set<String>> packageApks = new ConcurrentHashMap<>();
     private final Handler handler;
+    private boolean initialized = false;
 
     static synchronized PackageMonitorService getInstance() {
         if (instance == null) {
@@ -120,7 +122,9 @@ final class PackageMonitorService {
 
     List<org.lsposed.lspd.models.ModuleInfo> getInstalledModules(int userId) throws RemoteException {
         synchronized (this) {
-            updateAllPackagesLocked();
+            if (!initialized) {
+                updateAllPackagesLocked();
+            }
             return modules.values().stream()
                     .filter(moduleInfo -> isValidModuleInfo(moduleInfo, userId))
                     .map(ModuleInfo::toParcelable)
@@ -152,6 +156,11 @@ final class PackageMonitorService {
                 }
                 return new PackageState(packageName, oldModule, oldModule != null);
             }
+            if (oldModule != null && oldModule.apkPath != null && existsInGlobalNamespace(oldModule.apkPath)
+                    && PackageService.getPackageState(packageName, userId) == PackageService.PackageState.HIDDEN) {
+                Log.d(TAG, "removePackage: package is hidden rather than uninstalled: " + packageName + " userId=" + userId);
+                return new PackageState(packageName, oldModule, true);
+            }
             try {
                 var state = updatePackageLocked(packageName, -1);
                 return state.xposedModule ? state : new PackageState(packageName, oldModule, oldModule != null);
@@ -182,6 +191,7 @@ final class PackageMonitorService {
         }
         modules.keySet().retainAll(packageNames);
         packageApks.keySet().retainAll(packageNames);
+        initialized = true;
     }
 
     private PackageState updatePackageLocked(String packageName, int userId) throws RemoteException {
@@ -199,7 +209,14 @@ final class PackageMonitorService {
             return PackageState.empty(null);
         }
         var packageName = packageInfo.packageName;
-        var moduleInfo = parseModule(packageInfo);
+        packageApks.put(packageName, new HashSet<>(collectApks(packageInfo.applicationInfo)));
+        var moduleInfo = modules.get(packageName);
+        if (isSameApkParent(packageInfo.applicationInfo.sourceDir, moduleInfo)) {
+            Log.d(TAG, "updatePackageLocked: skip caching " + packageName);
+            moduleInfo = moduleInfo.withPackageInfo(packageInfo, collectInstalledUsers(packageName));
+        } else {
+            moduleInfo = parseModule(packageInfo);
+        }
         var xposedModule = isXposedModule(packageInfo, moduleInfo);
         if (moduleInfo != null) {
             modules.put(packageName, moduleInfo);
@@ -207,6 +224,13 @@ final class PackageMonitorService {
             modules.remove(packageName);
         }
         return new PackageState(packageName, moduleInfo, xposedModule);
+    }
+
+    private boolean isSameApkParent(String apkPath, @Nullable ModuleInfo moduleInfo) {
+        if (apkPath == null || moduleInfo == null || moduleInfo.apkPath == null || !existsInGlobalNamespace(moduleInfo.apkPath)) {
+            return false;
+        }
+        return Objects.equals(new File(apkPath).getParent(), new File(moduleInfo.apkPath).getParent());
     }
 
     @Nullable
@@ -433,6 +457,12 @@ final class PackageMonitorService {
             result.installedUsers = installedUsers.stream().mapToInt(Integer::intValue).toArray();
             result.enabledUsers = ConfigManager.getInstance().getEnabledUsers(packageName).stream().mapToInt(Integer::intValue).toArray();
             return result;
+        }
+
+        ModuleInfo withPackageInfo(PackageInfo packageInfo, Set<Integer> installedUsers) {
+            var applicationInfo = packageInfo.applicationInfo;
+            return new ModuleInfo(packageName, apkPath, applicationInfo == null ? uid : applicationInfo.uid,
+                    minVersion, targetVersion, legacy, staticScope, packageInfo, scopeList, installedUsers);
         }
     }
 

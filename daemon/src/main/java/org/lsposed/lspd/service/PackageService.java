@@ -59,6 +59,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -77,6 +78,7 @@ public class PackageService {
     static final int INSTALL_FAILED_INTERNAL_ERROR = -110;
     static final int INSTALL_REASON_UNKNOWN = 0;
     static final int MATCH_ANY_USER = 0x00400000; // PackageManager.MATCH_ANY_USER
+    private static final int PACKAGE_UID_FLAGS = PackageManager.MATCH_DISABLED_COMPONENTS | PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
 
     static final int MATCH_ALL_FLAGS = PackageManager.MATCH_DISABLED_COMPONENTS | PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE | PackageManager.MATCH_UNINSTALLED_PACKAGES | MATCH_ANY_USER;
     public static final int PER_USER_RANGE = 100000;
@@ -287,10 +289,48 @@ public class PackageService {
         return processes;
     }
 
-    public static boolean isPackageAvailable(String packageName, int userId, boolean ignoreHidden) throws RemoteException {
+    public static PackageState getPackageState(String packageName, int userId) {
         IPackageManager pm = getPackageManager();
-        if (pm == null) return false;
-        return pm.isPackageAvailable(packageName, userId) || (ignoreHidden && pm.getApplicationHiddenSettingAsUser(packageName, userId));
+        if (pm == null) return PackageState.INSTALLED;
+        int packageUid = -1;
+        try {
+            packageUid = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    ? pm.getPackageUid(packageName, (long) PACKAGE_UID_FLAGS, userId)
+                    : pm.getPackageUid(packageName, PACKAGE_UID_FLAGS, userId);
+        } catch (Throwable e) {
+            Log.e(TAG, "failed to get uid for package " + packageName + " user " + userId, e);
+        }
+        if (packageUid == -1) {
+            return PackageState.UNINSTALLED;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            try {
+                String[] packagesForUid = pm.getPackagesForUid(packageUid);
+                if (packagesForUid == null || !Arrays.asList(packagesForUid).contains(packageName)) {
+                    return PackageState.UNINSTALLED;
+                }
+            } catch (Throwable e) {
+                Log.e(TAG, "getPackagesForUid " + packageName + " " + userId, e);
+                return PackageState.UNINSTALLED;
+            }
+        }
+        try {
+            return pm.getApplicationHiddenSettingAsUser(packageName, userId) ? PackageState.HIDDEN : PackageState.INSTALLED;
+        } catch (RemoteException e) {
+            Log.e(TAG, "getPackageState: get " + packageName + " " + userId, e);
+            return PackageState.UNINSTALLED;
+        }
+    }
+
+    public static boolean isPackageAvailable(String packageName, int userId, boolean ignoreHidden) throws RemoteException {
+        var state = getPackageState(packageName, userId);
+        return ignoreHidden ? state != PackageState.UNINSTALLED : state == PackageState.INSTALLED;
+    }
+
+    public enum PackageState {
+        INSTALLED,
+        UNINSTALLED,
+        HIDDEN
     }
 
     @SuppressWarnings({"ConstantConditions", "SameParameterValue"})
