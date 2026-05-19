@@ -167,6 +167,11 @@ public class PackageService {
         pm = null;
     }
 
+    @Nullable
+    static SystemServerAgent getSystemServerAgent() {
+        return systemServerAgent;
+    }
+
     static IPackageManager getPackageManager() {
         if (binder == null || pm == null) {
             try {

@@ -26,6 +26,7 @@ import static org.lsposed.lspd.service.ServiceManager.toGlobalNamespace;
 
 import android.annotation.SuppressLint;
 import android.content.ContentValues;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageParser;
 import android.database.Cursor;
@@ -537,9 +538,18 @@ public class ConfigManager {
     private List<ProcessScope> getAssociatedProcesses(Application app) throws RemoteException {
         Pair<Set<String>, Integer> result = PackageService.fetchProcessesWithUid(app);
         List<ProcessScope> processes = new ArrayList<>();
-        if (app.packageName.equals("android")) {
-            // this is hardcoded for ResolverActivity
-            processes.add(new ProcessScope("system:ui", Process.SYSTEM_UID));
+        ActivityInfo activityInfo = null;
+        var agent = PackageService.getSystemServerAgent();
+        if (agent != null) {
+            activityInfo = agent.getTopActivityInfo();
+        }
+        if (activityInfo != null && activityInfo.applicationInfo != null && app.packageName.equals(activityInfo.packageName)) {
+            var uid = (app.userId * PER_USER_RANGE) + (activityInfo.applicationInfo.uid % PER_USER_RANGE);
+            processes.add(new ProcessScope(activityInfo.processName, uid));
+            Log.d(TAG, "getAssociatedProcesses: add resolver process of " + activityInfo.packageName + " to scope: " + activityInfo.processName);
+        } else if (app.packageName.equals("android")) {
+            processes.add(new ProcessScope("system:ui", (app.userId * PER_USER_RANGE) + Process.SYSTEM_UID));
+            Log.d(TAG, "getAssociatedProcesses: add system:ui to scope");
         }
         for (String processName : result.first) {
             var uid = result.second;

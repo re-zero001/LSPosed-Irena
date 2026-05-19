@@ -19,6 +19,7 @@
 
 package org.lsposed.lspd.service;
 
+import android.content.pm.ActivityInfo;
 import android.os.IBinder;
 import android.os.IInterface;
 import android.os.Parcel;
@@ -28,6 +29,7 @@ import androidx.annotation.Nullable;
 
 final class SystemServerAgent implements IInterface {
     static final String DESCRIPTOR = "org.lsposed.lspd.agent.ILSPSystemServerAgent";
+    private static final int TRANSACTION_GET_TOP_ACTIVITY_INFO = 2;
     private static final int TRANSACTION_GET_SERVICE = 3;
 
     private final IBinder binder;
@@ -39,6 +41,21 @@ final class SystemServerAgent implements IInterface {
     @Override
     public IBinder asBinder() {
         return binder;
+    }
+
+    @Nullable
+    ActivityInfo getTopActivityInfo() throws RemoteException {
+        var data = Parcel.obtain();
+        var reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);
+            binder.transact(TRANSACTION_GET_TOP_ACTIVITY_INFO, data, reply, 0);
+            reply.readException();
+            return reply.readInt() != 0 ? ActivityInfo.CREATOR.createFromParcel(reply) : null;
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
     }
 
     @Nullable

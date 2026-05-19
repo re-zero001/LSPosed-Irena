@@ -25,6 +25,7 @@ import static hidden.HiddenApiBridge.Context_getActivityToken;
 import android.app.ActivityThread;
 import android.app.IApplicationThread;
 import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.IInterface;
@@ -41,6 +42,7 @@ public class BridgeService extends Binder implements IInterface {
     private static final int TRANSACTION_CODE = ('_' << 24) | ('L' << 16) | ('S' << 8) | 'P';
     private static final String DESCRIPTOR = "LSPosed";
     private static final String AGENT_DESCRIPTOR = "org.lsposed.lspd.agent.ILSPSystemServerAgent";
+    private static final int TRANSACTION_GET_TOP_ACTIVITY_INFO = 2;
     private static final int TRANSACTION_GET_SERVICE = 3;
     protected static final String TAG = "LSPosed-Bridge";
 
@@ -116,6 +118,30 @@ public class BridgeService extends Binder implements IInterface {
         return service;
     }
 
+    @Nullable
+    private ActivityInfo getTopActivityInfo() {
+        try {
+            var activityTaskManagerClass = Class.forName("android.app.ActivityTaskManager");
+            var getService = activityTaskManagerClass.getDeclaredMethod("getService");
+            var activityTaskManager = getService.invoke(null);
+            if (activityTaskManager == null) return null;
+            Object rootTaskInfo;
+            try {
+                rootTaskInfo = activityTaskManager.getClass().getMethod("getFocusedRootTaskInfo").invoke(activityTaskManager);
+            } catch (NoSuchMethodException e) {
+                rootTaskInfo = activityTaskManager.getClass().getMethod("getFocusedStackInfo").invoke(activityTaskManager);
+            }
+            if (rootTaskInfo == null) return null;
+            var field = rootTaskInfo.getClass().getDeclaredField("topActivityInfo");
+            field.setAccessible(true);
+            var value = field.get(rootTaskInfo);
+            return value instanceof ActivityInfo ? (ActivityInfo) value : null;
+        } catch (Throwable e) {
+            Log.d(TAG, "get top activity info", e);
+            return null;
+        }
+    }
+
     @Override
     public IBinder asBinder() {
         return this;
@@ -131,6 +157,19 @@ public class BridgeService extends Binder implements IInterface {
         }
         if (!ParcelUtils.safeEnforceInterface(data, AGENT_DESCRIPTOR)) {
             return super.onTransact(code, data, reply, flags);
+        }
+        if (code == TRANSACTION_GET_TOP_ACTIVITY_INFO) {
+            var activityInfo = getTopActivityInfo();
+            if (reply != null) {
+                reply.writeNoException();
+                if (activityInfo == null) {
+                    reply.writeInt(0);
+                } else {
+                    reply.writeInt(1);
+                    activityInfo.writeToParcel(reply, 0);
+                }
+            }
+            return true;
         }
         if (code == TRANSACTION_GET_SERVICE) {
             IBinder binder = android.os.ServiceManager.getService(data.readString());
